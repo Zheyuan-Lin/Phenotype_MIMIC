@@ -48,3 +48,27 @@ env/
 .DS_Store
 .vscode/
 .idea/
+
+# ============================================================
+# CV1 第二道防线:数据形状的文件在仓库任何位置一律拒绝
+# 即使有人从新路径 stage,扩展名层也会挡住。
+# 灵感来自前身仓库的 deny-by-default 结构(golden_notes.csv
+# 曾进入公开 git history,这一层是那次事故的直接产物)。
+# ============================================================
+*.tsv
+*.pickle
+*.xlsx
+*.xls
+*.dta
+*.sav
+*.zip
+
+# 受控区绝不应出现在仓库内,但万一被软链或误放
+/controlled/
+/sealed/
+mimic-controlled/
+legacy-copy-*/
+
+# 允许的例外:空表模板与合成夹具必须能进 git
+!templates/**/*.csv
+!tests/fixtures/**/*.csv

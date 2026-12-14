@@ -1,0 +1,1 @@
+run_id,request_key,logprob_1,logprob_0,score,score_valid,readout_status,raw_output,parse_status,retried,call_ms,table_version,owner,written_at

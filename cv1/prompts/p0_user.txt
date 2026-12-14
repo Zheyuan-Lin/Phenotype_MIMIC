@@ -1,0 +1,7 @@
+Research definition (including its time window and exceptions):
+{definition}
+
+Discharge summary (JSON string):
+{note_json}
+
+Does the note meet this research definition? Return 1 if it meets the definition, otherwise 0. Follow any explicit operational rule in the definition. Do not infer absence of disease outside this note.

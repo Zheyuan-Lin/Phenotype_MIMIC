@@ -1,0 +1,9 @@
+Research definition (including its time window and exceptions):
+{definition}
+
+Discharge summary (JSON string):
+{note_json}
+
+Before answering, check three things against the definition: the time window the definition requires, whether the mention is negated, and whether the condition is attributed to this patient rather than a family member. Then answer.
+
+Does the note meet this research definition? Return 1 if it meets the definition, otherwise 0. Follow any explicit operational rule in the definition. Do not infer absence of disease outside this note.
