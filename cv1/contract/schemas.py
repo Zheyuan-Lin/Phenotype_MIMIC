@@ -52,7 +52,7 @@ TABLES: tuple[Table, ...] = (
         group="sources, exposure",
         row_means="一次历史接触",
         columns=(
-            "group_key", "exposure_type", "source", "evidence_ref", "occurred_at",
+            "group_key", "exposure_type", "source", "basis", "occurred_at",
             "recoverable", "notes",
         ),
         primary_key=("group_key", "exposure_type", "source"),

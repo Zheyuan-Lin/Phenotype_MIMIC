@@ -42,9 +42,10 @@ MIMIC-III 侧的人工参考来自 Gehrmann 等人的注释集
 2. **本机缺 `PATIENTS.csv` 与 `ADMISSIONS.csv`。** `raw/mimic-iii-1.4/` 只有
    `NOTEEVENTS.csv`。方案 §3 的成人入选与住院关联需要这两张表,必须另取 ——
    与 IV 一致的取法是 BigQuery `physionet-data.mimiciii_clinical`。
-3. **配对 AND/OR 分析在 III 上按算术就是探索性的。** 历史测算:III 上**零对**
-   表型能在 AND 与 OR 两侧同时达到 ≥30 个 gold 阳性与 ≥30 个阴性,只有 5 对
-   勉强达到 15/15;IV 有 25 对达到 30/30。
+3. **配对 AND/OR 分析的支持度未知。** E09b 的逐对分解需要每一对表型在 AND 与
+   OR 两侧都有足够的 gold 阳性与阴性,否则分解出来的数没有意义。III 上有多少对
+   能达到门槛,**必须由受控区脚本在注释集上自己统计** —— 门槛值(例如每侧
+   ≥30 / ≥30)在统计之前就要写定并签署,不能看了结果再定。
 
 ## 三、三条可选路线
 
@@ -110,5 +111,6 @@ III 侧只报两项单表型 + Q04,明确标为探索性。
 
 1. 从 BigQuery `physionet-data.mimiciii_clinical` 取 `PATIENTS` 与 `ADMISSIONS`
    (本机只有 `NOTEEVENTS`)
-2. 用受控区脚本统计 Gehrmann 13 项表型的 gold 阳性/阴性支持度 —— 这是路线 ③
-   挑选另两项表型的唯一依据,且必须在看到任何新预测之前冻结
+2. 用受控区脚本统计 Gehrmann 13 项表型的 gold 阳性/阴性支持度,以及每一对在
+   AND / OR 两侧的支持度 —— 这既是路线 ③ 挑选另两项表型的唯一依据,也是判断
+   E09b 能否在 III 上成立的唯一依据。门槛先签署,统计后不改。

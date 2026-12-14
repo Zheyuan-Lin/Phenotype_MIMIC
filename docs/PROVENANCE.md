@@ -1,101 +1,89 @@
 # 数据来源清单
 
-每一个数据文件的版本、哈希、获取日期与责任人。这份文件是在**不暴露任何数据**
-的前提下让工作可审计的记录 —— 它描述数据的形状,不含数据本身。
+方案 §2:「逐文件记录版本、获取日期、SHA-256、行数和责任人。」
 
-机器可读的版本是 `templates/sources.csv`(受控区实例)。本文件是人读的那一份。
+本文件严格分成两部分:**第一手实测**与**转述待核**。分这条线是因为转述来的
+事实会把别人当时的判断、口径和笔误一起带进新研究,而且事后无法复核。凡标为
+转述的,在被独立核实之前**不得作为任何设计决定的依据**。
 
-> **状态:CV1 尚未取数。** 下面「已在本机」的条目都是**历史项目**留下的,
-> 它们是 E00 审计的对象,**不是** CV1 的输入。CV1 的 `raw/` 目前为空。
+机器可读的那一份由 `scripts/inventory_sources.py` 在真实文件上生成,落在受控区,
+不进仓库。保管人执行:
+
+```bash
+python scripts/inventory_sources.py "$CV1_DATA_ROOT/raw" \
+    --out "$CV1_DATA_ROOT/controlled/sources_raw.csv" --count-rows
+```
 
 ---
 
-## CV1 计划取用(尚未执行)
+## 一、CV1 自己的数据
+
+**尚未取数。** `$CV1_DATA_ROOT/raw/` 为空。
+
+取数计划(来源:方案 §2 与已签署的决定,不是任何旧文档):
 
 | 来源 | 版本 | 取法 | 状态 |
 |---|---|---|---|
-| MIMIC-IV `hosp.patients`、`hosp.admissions` | **v2.2** | BigQuery `physionet-data` | 待取 |
-| MIMIC-IV-Note `discharge` | **2.2** | 本地文件,逐文件哈希后复制进 `raw/` | 待取 |
-| MIPA 人工标签 + 表型手册 | 指定提交版 | 核对官方数据卡与补充表 S1 | 待取 |
+| MIMIC-IV `hosp.patients`、`hosp.admissions` | v2.2 | BigQuery `physionet-data` | 待取 |
+| MIMIC-IV-Note `discharge` | 2.2 | 下载后逐文件哈希再入 `raw/` | 待取 |
+| MIPA 人工标签与表型手册 | 指定提交版 | 核对官方数据卡与补充表 S1 | 待取 |
 | 新增人工标注(B、T) | 本研究产生 | 两人盲标 + 第三人裁决 | 待做 |
-| MIMIC-III(可选,E13) | 1.4 + 注释 1.20.3 | 见下节 | 待决 |
 
-版本锁定为 **2.2** 的理由:方案 §2 引用的是 v2.2,MIPA 论文也建在 2.2 上
-(431,231 条住院)。**3.1 不是 2.2 的超集** —— 2.2 有 187 条 `hadm_id` 在 3.1 中
-不存在。两个版本的差异作为**预先登记的敏感性分析**另行报告,主分析不混用。
+**缺 SHA-256 的文件不得进 `raw/`。**
 
 ---
 
-## 已在本机(历史项目遗留,E00 审计对象)
+## 二、第一手实测:受控区的历史副本
 
-受控区:`~/mimic-controlled/legacy-copy-2026-12-14/`(9.6 GiB,2026-12-14 从
-`Phenotype_MIMIC/data/` 移出)。另有一棵同构的树在 `~/Desktop/mipa-workspace/data/`
-(9.6 GiB)—— 两棵是**独立的副本**,inode 不同。
+`~/mimic-controlled/legacy-copy-2026-12-14/` —— 2026-12-14 从本仓库根目录移出。
+以下全部由 `scripts/inventory_sources.py` 在文件上量得,未参考任何既有文档。
 
-### `raw/mimic-iv-3.1/`
-- `hosp/` 全表 + `note/discharge.csv.gz`、`note/radiology.csv.gz`
-- hosp/icu 为 **v3.1**;note 为 **MIMIC-IV-Note 2.2**(从无 3.1 编号的 note 发布)
-- 许可:PhysioNet Credentialed Health Data License v1.5.0
+**689 个文件,11,430,893,626 bytes(10.65 GiB)。**
 
-### `raw/mimic-iii-1.4/`
-- `NOTEEVENTS.csv` —— 3.7 GiB / 4,007,718,005 bytes
-- `NOTEEVENTS.csv.gz` —— 1.1 GiB / 1,165,661,335 bytes,SHA-256
-  `5897590eb213c3adaab1a95b3a4bf7290821f2dfe02a977d47805b02e82e25ec`。
-  2026-12-14 从 `~/Desktop/` 移入(此前裸放在桌面,不在任何受控目录内);
-  权限收紧为 `600`。尚未核对它解压后是否与同目录的 `.csv` 逐字节相同。
-- **缺 `PATIENTS.csv` 与 `ADMISSIONS.csv`**
-  —— 方案 §3 的成人入选与住院关联需要这两张表,本机无法满足,必须另取
-  (BigQuery `physionet-data.mimiciii_clinical` 是与 IV 一致的取法)
+### `raw/` 的三棵子树
 
-### `raw/mimic-iii-phenotype-annotations-1.20.3/`
-Gehrmann 等人对 MIMIC-III 出院小结的人工表型注释。
+| 路径 | 实测内容 |
+|---|---|
+| `raw/mimic-iii-1.4/` | **只有** `NOTEEVENTS.csv`(4,007,718,005 bytes)与 `NOTEEVENTS.csv.gz`(1,165,661,335 bytes,SHA-256 `5897590eb213c3ad…e82e25ec`) |
+| `raw/mimic-iii-phenotype-annotations-1.20.3/` | `ACTdb102003.csv`(144,970 bytes)、`LICENSE.txt`、`SHA256SUMS.txt` |
+| `raw/mimic-iv-3.1/` | `hosp/` 14 个 `.csv.gz` + `note/discharge.csv.gz`(1,245,275,244 bytes)、`note/radiology.csv.gz`(868,620,285 bytes) |
 
-- `ACTdb102003.csv` 144,970 bytes,**2,276 个数据行**(投票级,非记录级)
-- SHA-256 `1c1a18c2…4e2674` —— **与上游 `SHA256SUMS.txt` 核对一致**
-- 许可:PhysioNet Credentialed Health Data License v1.5.0(见随附 `LICENSE.txt`)
-- 列(20):`HADM_ID`、`SUBJECT_ID`、`ROW_ID`、`BATCH.ID`、`OPERATOR`、
-  `NONE`、`UNSURE`,加 13 项表型
+### 两项独立核对
 
-13 项表型:`ADVANCED.CANCER`、`ADVANCED.HEART.DISEASE`、`ADVANCED.LUNG.DISEASE`、
-`ALCOHOL.ABUSE`、`CHRONIC.NEUROLOGICAL.DYSTROPHIES`、`CHRONIC.PAIN.FIBROMYALGIA`、
-`DEMENTIA`、`DEPRESSION`、`DEVELOPMENTAL.DELAY.RETARDATION`、`NON.ADHERENCE`、
-`OBESITY`、`OTHER.SUBSTANCE.ABUSE`、`SCHIZOPHRENIA.AND.OTHER.PSYCHIATRIC.DISORDERS`
+1. **注释集与上游校验和一致。** `ACTdb102003.csv` 实测 SHA-256
+   `1c1a18c22c594bed42b65dc198a4cff67b8f43e7df7ec8923acbbd9f764e2674`,
+   与随附 `SHA256SUMS.txt` 记载**逐字符相同**。
+2. **注释集的形状。** 2,276 个数据行,20 列:`HADM_ID`、`SUBJECT_ID`、`ROW_ID`、
+   `BATCH.ID`、`OPERATOR`、`NONE`、`UNSURE`,加 13 项表型列
+   (`ADVANCED.CANCER`、`ADVANCED.HEART.DISEASE`、`ADVANCED.LUNG.DISEASE`、
+   `ALCOHOL.ABUSE`、`CHRONIC.NEUROLOGICAL.DYSTROPHIES`、
+   `CHRONIC.PAIN.FIBROMYALGIA`、`DEMENTIA`、`DEPRESSION`、
+   `DEVELOPMENTAL.DELAY.RETARDATION`、`NON.ADHERENCE`、`OBESITY`、
+   `OTHER.SUBSTANCE.ABUSE`、`SCHIZOPHRENIA.AND.OTHER.PSYCHIATRIC.DISORDERS`)。
+   行数多于记录数,因为 `OPERATOR` 说明一条记录有多位标注者。
 
-> ⚠️ **与 CV1 四项核心表型的交集只有两项。**
->
-> | CV1 | 表型 | Gehrmann 是否有 |
-> |---|---|---|
-> | A | 高血压 | ❌ **无** |
-> | B | 2 型糖尿病 | ❌ **无** |
-> | C | 抑郁 | ✅ `DEPRESSION` |
-> | D | 肥胖 | ✅ `OBESITY` |
->
-> 后果见 `docs/MIMIC3_EXTENSION.md`。
+> 第 2 项直接决定 MIMIC-III 拓展的可行范围 —— 13 项里与 CV1 四项核心表型相交的
+> 只有 `DEPRESSION` 与 `OBESITY`。见 `docs/MIMIC3_EXTENSION.md`。
 
-`OPERATOR` 与 `BATCH.ID` 说明一条记录有多位标注者 —— 正对应方案 §17
-「保留所有有效票,None 与 Unsure 另存」「无裁决时主报一致项的覆盖率与表现,
-分歧分别按各标注者重算」。
+### 另一棵同构的树
 
-### 衍生物(历史)
-`processed/`(3.8 GiB)、`filters/`(28 MiB)、`models/`(544 KiB)、
-`mappings/`(34 MiB)。其中:
-
-- `filters/golden_notes.csv` —— 1,388 篇 golden 患者的**真实出院小结正文**。
-  **这个文件曾进入前身仓库的公开 git history。** 本仓库的 `.gitignore` 扩展名层
-  与 `.githooks/pre-commit` 都是那次事故的直接产物。
-- `mappings/` —— CMS GEMs、FDA NDC、缩写表,**公开参照数据,非患者数据**。
+`~/Desktop/mipa-workspace/data/` —— 与上面那棵 inode 不同(实测 111537138 vs
+115453263),是**独立副本**而非硬链接。两棵合计约 19 GiB 凭证数据。
 
 ---
 
-## 散落的受限文件(需处理)
+## 三、转述待核(未独立核实,不得作为设计依据)
 
-| 路径 | 内容 | 大小 | 处置 |
-|---|---|---:|---|
-| ~~`~/Desktop/NOTEEVENTS.csv.gz`~~ | MIMIC-III 病历正文 | 1.1 GiB | ✅ **2026-12-14 已移入受控区**,权限 600 |
-| `~/Desktop/mipa-workspace/data/` | 历史数据树副本之一 | 9.6 GiB | 保留(E00 审计需要),已加 deny 规则 |
-| `~/MIPA/MIPA/handoff/data/` | 又一份 `golden_notes.csv` | 约 1.0 GiB | 待确认无用后清理 |
+以下说法来自旧项目的文档。它们**可能是对的**,但本研究在独立核实之前不引用
+它们做任何决定。方案 §21 亦要求:「文中与数据源相关的事实应在实际下载时按
+当日版本复核。」
 
-## 不在本机
+| 说法 | 核实方式 | 状态 |
+|---|---|---|
+| `raw/mimic-iv-3.1/note/` 实际是 MIMIC-IV-Note **2.2**(从无 3.1 编号的 note 发布) | 取数时比对 PhysioNet 发布页与文件校验和 | ⬜ 待核 |
+| MIMIC-IV **3.1 不是 2.2 的超集**,2.2 有 187 条 `hadm_id` 在 3.1 中不存在 | E01 取数后对两版 `admissions` 的 `hadm_id` 做集合差,自己数一遍 | ⬜ 待核 |
+| MIPA 论文建在 2.2 上,431,231 条住院 | 核对论文与数据卡 | ⬜ 待核 |
+| `golden_notes.csv` 曾进入前身仓库的公开 git history | 需要前身仓库的历史才能核 | ⬜ 待核 |
 
-- **BMI 集群** `/labs/sarkerlab/zlin252/mipa/data/raw/mimic-iv-note/` —— 另一份
-  BigQuery 导出的 note 副本,用于历史微调工作。
+最后一条特别说明:它是本仓库三道 git 防线的**动机**,但那三道防线的正当性不依赖
+它成立 —— PhysioNet DUA 本身就禁止把受限数据交给第三方,这已足够。

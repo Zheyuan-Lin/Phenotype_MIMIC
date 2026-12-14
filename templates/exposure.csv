@@ -1,1 +1,1 @@
-group_key,exposure_type,source,evidence_ref,occurred_at,recoverable,notes,table_version,owner,written_at
+group_key,exposure_type,source,basis,occurred_at,recoverable,notes,table_version,owner,written_at
