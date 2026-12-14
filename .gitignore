@@ -1,0 +1,50 @@
+# ============================================================
+# MIMIC 数据:绝不入库
+# PhysioNet Credentialed Data Use Agreement 禁止向第三方共享数据。
+# 一旦提交进 git 历史,即使之后删除也会永久留在历史里,
+# push 到任何远程(含 private repo)都构成 DUA 违约。
+# ============================================================
+data/
+
+# 兜底:病历文本与标签文件,出现在任何位置都忽略
+**/NOTEEVENTS*
+**/*note*.csv
+**/*notes*.json
+**/*golden*.csv
+**/*silver*.json
+**/mimic-iii*/
+**/mimic-iv*/
+
+# 大文件 / 中间产物
+*.csv.gz
+*.parquet
+*.feather
+*.pkl
+*.joblib
+*.h5
+*.hdf5
+*.sqlite
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 凭证 / 配置
+.env
+.env.*
+*.pem
+*.key
+
+# 编辑器 / 系统
+.DS_Store
+.vscode/
+.idea/
