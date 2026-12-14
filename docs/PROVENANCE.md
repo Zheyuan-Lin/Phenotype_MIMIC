@@ -38,11 +38,14 @@
 - 许可:PhysioNet Credentialed Health Data License v1.5.0
 
 ### `raw/mimic-iii-1.4/`
-- **只有 `NOTEEVENTS.csv`**(3.7 GiB / 4,007,718,005 bytes)
-- **缺 `PATIENTS.csv` 与 `ADMISSIONS.csv`** —— 方案 §3 的成人入选与住院关联
-  需要这两张表,本机无法满足,必须另取(BigQuery `physionet-data.mimiciii_clinical`
-  是与 IV 一致的取法)
-- 同一文件另有两份副本,见下「散落的受限文件」
+- `NOTEEVENTS.csv` —— 3.7 GiB / 4,007,718,005 bytes
+- `NOTEEVENTS.csv.gz` —— 1.1 GiB / 1,165,661,335 bytes,SHA-256
+  `5897590eb213c3adaab1a95b3a4bf7290821f2dfe02a977d47805b02e82e25ec`。
+  2026-12-14 从 `~/Desktop/` 移入(此前裸放在桌面,不在任何受控目录内);
+  权限收紧为 `600`。尚未核对它解压后是否与同目录的 `.csv` 逐字节相同。
+- **缺 `PATIENTS.csv` 与 `ADMISSIONS.csv`**
+  —— 方案 §3 的成人入选与住院关联需要这两张表,本机无法满足,必须另取
+  (BigQuery `physionet-data.mimiciii_clinical` 是与 IV 一致的取法)
 
 ### `raw/mimic-iii-phenotype-annotations-1.20.3/`
 Gehrmann 等人对 MIMIC-III 出院小结的人工表型注释。
@@ -86,11 +89,11 @@ Gehrmann 等人对 MIMIC-III 出院小结的人工表型注释。
 
 ## 散落的受限文件(需处理)
 
-| 路径 | 内容 | 大小 | 建议 |
+| 路径 | 内容 | 大小 | 处置 |
 |---|---|---:|---|
-| `~/Desktop/NOTEEVENTS.csv.gz` | MIMIC-III 全部病历正文 | 1.1 GiB | **移入受控区** —— 目前裸放在桌面,不在任何受控目录内 |
+| ~~`~/Desktop/NOTEEVENTS.csv.gz`~~ | MIMIC-III 病历正文 | 1.1 GiB | ✅ **2026-12-14 已移入受控区**,权限 600 |
 | `~/Desktop/mipa-workspace/data/` | 历史数据树副本之一 | 9.6 GiB | 保留(E00 审计需要),已加 deny 规则 |
-| `~/MIPA/MIPA/handoff/data/` | 又一份 `golden_notes.csv` | 约 1.0 GiB | 确认无用后清理 |
+| `~/MIPA/MIPA/handoff/data/` | 又一份 `golden_notes.csv` | 约 1.0 GiB | 待确认无用后清理 |
 
 ## 不在本机
 

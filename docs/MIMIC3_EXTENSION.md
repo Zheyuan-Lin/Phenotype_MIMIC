@@ -95,7 +95,20 @@ III 侧只报两项单表型 + Q04,明确标为探索性。
 - III 的结果**一律**标为内部 / 探索性,不作跨院证据
 - 不沿用 IV 学到的阈值 —— III 按本库定义重新开发(§17)
 
-## 五、待定
+## 五、当前决定:暂缓(2026-12-14)
 
-路线 ①/②/③ 尚未选定。选定前,`cv1/queries/catalog_mimic3.py` 不存在,
-III 侧不跑任何东西。
+**先把 MIMIC-IV 主线跑通**,等 E00–E07 走完、知道主指标实际长什么样之后,
+再决定拓展形态。在那之前:
+
+- `cv1/queries/catalog_mimic3.py` **不创建**,III 侧不跑任何东西
+- III 的数据不进 `CV1_DATA_ROOT/raw/` —— 受控区里那几份 MIMIC-III 文件
+  (`NOTEEVENTS.csv`、`NOTEEVENTS.csv.gz`、Gehrmann 注释)属于 `legacy-copy`,
+  是 E00 的审计对象,不是 CV1 的输入
+- 本文件的路线 ①/②/③ 分析保持有效,重启时直接据此选择
+
+重启这条腿时需要补的两件事,现在先记下免得忘:
+
+1. 从 BigQuery `physionet-data.mimiciii_clinical` 取 `PATIENTS` 与 `ADMISSIONS`
+   (本机只有 `NOTEEVENTS`)
+2. 用受控区脚本统计 Gehrmann 13 项表型的 gold 阳性/阴性支持度 —— 这是路线 ③
+   挑选另两项表型的唯一依据,且必须在看到任何新预测之前冻结
