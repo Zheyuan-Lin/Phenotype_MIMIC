@@ -35,29 +35,17 @@ class Table:
 
 
 TABLES: tuple[Table, ...] = (
-    # ---------------------------------------------------- sources, exposure
+    # ------------------------------------------------------------ sources
     Table(
         name="sources",
-        group="sources, exposure",
+        group="sources",
         row_means="一个数据版本",
         columns=(
             "source_id", "dataset", "release", "component", "file_path",
             "sha256", "n_rows", "obtained_at", "license", "obtained_by",
         ),
         primary_key=("source_id",),
-        check="主键唯一;每个文件都有 SHA-256、行数与获取日期,缺一不可入 raw/",
-    ),
-    Table(
-        name="exposure",
-        group="sources, exposure",
-        row_means="一次历史接触",
-        columns=(
-            "group_key", "exposure_type", "source", "basis", "occurred_at",
-            "recoverable", "notes",
-        ),
-        primary_key=("group_key", "exposure_type", "source"),
-        check="exposure_type ∈ {human, compute, duplicate, pretrain_unknown};"
-              "未知视为不能进入 T,保留依据",
+        check="主键唯一;版本、来源及文件哈希齐全。**无需历史排除表**",
     ),
     # ------------------------------------------- records, duplicates, split
     Table(
@@ -106,7 +94,7 @@ TABLES: tuple[Table, ...] = (
         ),
         primary_key=("phenotype", "manual_version"),
         check="手册来源、签名、版本齐全;两名审阅者用构造例独立测试过",
-        visible_to=("custodian", "annotator", "model_runner", "analyst"),
+        visible_to=("custodian", "model_runner", "analyst"),
     ),
     Table(
         name="queries",
@@ -121,30 +109,19 @@ TABLES: tuple[Table, ...] = (
         check="真值向量为 16 位;主分析等权;冻结早于任何新预测",
         visible_to=("custodian", "analyst"),
     ),
-    # ---------------------------------------------------- annotation, gold
-    Table(
-        name="annotation",
-        group="annotation, gold",
-        row_means="一票",
-        columns=(
-            "record_id", "phenotype", "annotator", "value", "span_start",
-            "span_end", "rule_id", "manual_version", "round", "minutes_spent",
-        ),
-        primary_key=("record_id", "phenotype", "annotator", "round"),
-        check="value ∈ {1, 0, U, M};阳性与争议项记录原文字符区间与规则编号",
-        visible_to=("custodian", "annotator"),
-    ),
+    # --------------------------------------------------------------- gold
     Table(
         name="gold",
-        group="annotation, gold",
-        row_means="一项最终参考",
+        group="gold",
+        row_means="一项发布版人工参考",
         columns=(
-            "record_id", "phenotype", "value", "adjudicated", "adjudicator",
-            "disagreement", "final_rationale", "manual_version",
+            "record_id", "phenotype", "raw_value", "normalised_value", "valid",
+            "invalid_reason", "release_version", "mapping_source",
         ),
         primary_key=("record_id", "phenotype"),
-        check="按记录和表型生成全网格,缺失有原因;不可裁决保留 U/M,"
-              "**不得默认为 0**",
+        check="按记录和表型生成**全网格**再左连接,缺失有原因;仅明确的 0 或 1 "
+              "有效,U 表示无法确定、M 表示缺失,**不得默认为 0**;"
+              "同一记录和表型最多一个有效参考值",
     ),
     # ------------------------------------------------ request_map, requests
     Table(
@@ -174,14 +151,15 @@ TABLES: tuple[Table, ...] = (
         group="runs, predictions",
         row_means="一个模型版本的一次运行",
         columns=(
-            "run_id", "model", "weights_path", "revision", "tokenizer",
-            "template", "precision", "engine", "hardware", "context_limit",
-            "seed", "batch_size", "sampling_disabled", "hidden_thinking_disabled",
-            "settings_not_disableable", "started_at", "cost_unique_requests",
-            "cost_retries", "cost_forward_passes",
+            "run_id", "endpoint_id", "model_identity", "revision",
+            "endpoint_fingerprint", "template_digest", "readout_mode",
+            "context_limit", "visible_parameters", "unknown_settings",
+            "started_at", "cost_unique_requests", "cost_retries",
+            "cost_forward_passes", "cache_disabled", "output_dir",
         ),
         primary_key=("run_id",),
-        check="逐模型固化全部推理参数;**不覆盖旧运行**",
+        check="全新 run_id 与独立输出目录,**不覆盖旧运行**;禁用旧回答缓存;"
+              "服务不可见的配置记为未知而不是猜测;指纹变化须隔离批次",
         visible_to=("custodian", "model_runner", "analyst"),
     ),
     Table(
@@ -190,12 +168,13 @@ TABLES: tuple[Table, ...] = (
         row_means="一条请求的输出",
         columns=(
             "run_id", "request_key", "logprob_1", "logprob_0", "score",
-            "score_valid", "readout_status", "raw_output", "parse_status",
-            "retried", "call_ms",
+            "score_valid", "hard_label", "label_source", "readout_status",
+            "raw_output", "retried", "call_ms",
         ),
         primary_key=("run_id", "request_key"),
-        check="保留原始分数与失败;读出失败 score_valid=False 且 score 为空,"
-              "**不补零**",
+        check="保留原始分数与失败;**缺失候选绝不作零概率处理**;分数缺失时 "
+              "label_source='hard_fallback' 并报告数量,两者皆缺记 INVALID;"
+              "只允许技术失败原样重试一次,禁止按答案重试",
         visible_to=("custodian", "model_runner", "analyst"),
     ),
     # ------------------------------------------------ thresholds, query_eval
@@ -204,13 +183,15 @@ TABLES: tuple[Table, ...] = (
         group="thresholds, query_eval",
         row_means="一项拟合规则",
         columns=(
-            "run_id", "strategy", "phenotype", "threshold", "loss", "n_used",
+            "run_id", "strategy", "outer_fold", "phenotype", "threshold", "loss",
+            "n_used",
             "n_positive", "n_negative", "n_distinct_scores",
             "n_dropped_invalid_score", "fallback_reason", "fit_region",
             "fit_region_sha256",
         ),
-        primary_key=("run_id", "strategy", "phenotype"),
-        check="训练患者摘要齐全;fit_region 不得含留出键",
+        primary_key=("run_id", "strategy", "outer_fold", "phenotype"),
+        check="训练患者摘要齐全;**每折仅用训练侧拟合**,fit_region 不得含"
+              "留出键,禁止按留出侧分数生成网格",
         visible_to=("custodian", "analyst"),
     ),
     Table(
@@ -218,7 +199,7 @@ TABLES: tuple[Table, ...] = (
         group="thresholds, query_eval",
         row_means="一次入组判断",
         columns=(
-            "run_id", "strategy", "qid", "record_id", "reference_enrolled",
+            "run_id", "strategy", "outer_fold", "qid", "record_id", "reference_enrolled",
             "predicted_enrolled", "outcome", "masked_reason",
         ),
         primary_key=("run_id", "strategy", "qid", "record_id"),
@@ -248,7 +229,7 @@ TABLES: tuple[Table, ...] = (
             "scope",
         ),
         primary_key=("lock_id",),
-        check="stage ∈ {lock1_pre_sampling, lock2_pre_inference, lock3_pre_unblinding}",
+        check="stage ∈ {pre_rebuild, post_d0, pre_holdout_scoring, post_tables}",
     ),
     Table(
         name="access",

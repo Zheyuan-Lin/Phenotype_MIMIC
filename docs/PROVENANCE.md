@@ -1,6 +1,6 @@
 # 数据来源清单
 
-方案 §2:「逐文件记录版本、获取日期、SHA-256、行数和责任人。」
+方案 CV2 §2:「逐文件记录版本、获取日期、SHA-256、行数和责任人。」
 
 本文件严格分成两部分:**第一手实测**与**转述待核**。分这条线是因为转述来的
 事实会把别人当时的判断、口径和笔误一起带进新研究,而且事后无法复核。凡标为
@@ -10,15 +10,15 @@
 不进仓库。保管人执行:
 
 ```bash
-python scripts/inventory_sources.py "$CV1_DATA_ROOT/raw" \
-    --out "$CV1_DATA_ROOT/controlled/sources_raw.csv" --count-rows
+python scripts/inventory_sources.py "$CV_DATA_ROOT/raw" \
+    --out "$CV_DATA_ROOT/controlled/sources_raw.csv" --count-rows
 ```
 
 ---
 
-## 一、CV1 自己的数据
+## 一、CV2 自己的数据
 
-**尚未取数。** `$CV1_DATA_ROOT/raw/` 为空。
+**尚未取数。** `$CV_DATA_ROOT/raw/` 为空。
 
 取数计划(来源:方案 §2 与已签署的决定,不是任何旧文档):
 
@@ -27,7 +27,8 @@ python scripts/inventory_sources.py "$CV1_DATA_ROOT/raw" \
 | MIMIC-IV `hosp.patients`、`hosp.admissions` | v2.2 | BigQuery `physionet-data` | 待取 |
 | MIMIC-IV-Note `discharge` | 2.2 | 下载后逐文件哈希再入 `raw/` | 待取 |
 | MIPA 人工标签与表型手册 | 指定提交版 | 核对官方数据卡与补充表 S1 | 待取 |
-| 新增人工标注(B、T) | 本研究产生 | 两人盲标 + 第三人裁决 | 待做 |
+
+CV2 **不新增人工标注** —— MIPA 已发布的共识标签是本轮唯一主参考(方案 §2)。
 
 **缺 SHA-256 的文件不得进 `raw/`。**
 
@@ -62,7 +63,7 @@ python scripts/inventory_sources.py "$CV1_DATA_ROOT/raw" \
    `OTHER.SUBSTANCE.ABUSE`、`SCHIZOPHRENIA.AND.OTHER.PSYCHIATRIC.DISORDERS`)。
    行数多于记录数,因为 `OPERATOR` 说明一条记录有多位标注者。
 
-> 第 2 项直接决定 MIMIC-III 拓展的可行范围 —— 13 项里与 CV1 四项核心表型相交的
+> 第 2 项直接决定 MIMIC-III 拓展的可行范围 —— 13 项里与 CV2 四项核心表型相交的
 > 只有 `DEPRESSION` 与 `OBESITY`。见 `docs/MIMIC3_EXTENSION.md`。
 
 ### 另一棵同构的树

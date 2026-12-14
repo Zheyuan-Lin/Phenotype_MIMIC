@@ -1,1 +1,1 @@
-record_id,phenotype,value,adjudicated,adjudicator,disagreement,final_rationale,manual_version,table_version,owner,written_at
+record_id,phenotype,raw_value,normalised_value,valid,invalid_reason,release_version,mapping_source,table_version,owner,written_at

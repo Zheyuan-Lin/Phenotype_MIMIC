@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from cv1.queries.catalog import CATALOG, PHENOTYPES, Query
+from cohort_validity.queries.catalog import CATALOG, PHENOTYPES, Query
 
 #: 参考或预测中表示「无有效值」的记号。U(读完仍无法判定)、M(源文本损坏)
 #: 和技术失败都落在这里。方案 §7:**不能把 U/M 默认为 0**。
@@ -101,7 +101,7 @@ def required_phenotypes(query: Query) -> tuple[str, ...]:
     不手工维护依赖表 —— 翻转某一位若能改变任一组合的输出,该位即为必需。
     这样目录逻辑改动时依赖关系自动跟着改,不会出现代码与注释不同步。
     """
-    from cv1.queries.catalog import all_label_combinations
+    from cohort_validity.queries.catalog import all_label_combinations
 
     needed = []
     for p in PHENOTYPES:

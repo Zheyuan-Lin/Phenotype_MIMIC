@@ -9,7 +9,7 @@
 布尔运算生成,从而把提取错误和逻辑执行错误分开(方案 §10 末)。
 
 语料维度:MIMIC-IV 是主设计。MIMIC-III 作为 E13 迁移检查有自己的目录,
-因为可用的人工标注项不同 —— 见 ``cv1/queries/catalog_mimic3.py``。
+因为可用的人工标注项不同 —— 见 ``cohort_validity/queries/catalog_mimic3.py``。
 """
 
 from __future__ import annotations

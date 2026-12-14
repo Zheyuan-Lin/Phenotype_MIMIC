@@ -1,25 +1,35 @@
-"""确定性阈值算法 —— 方案 §12。
+"""判定策略与确定性阈值算法 —— 方案 CV2 §11、§12。
 
-判定规则固定为 ``s >= threshold`` 判阳,其中
-``s = log P(1 | x) − log P(0 | x)``(方案 §11)。默认阈值 T0 为 0。
+端点是冻结的,它能给出什么决定了可用的策略:
 
-三个策略:
+* **分数模式** —— 在相同回答起点取得 0 与 1 的有限对数概率,
+  ``s = log P(1 | x) − log P(0 | x)``,``s >= threshold`` 判阳。
+  策略 **T0**(固定 0)、**T1**(四项合并拟合一个阈值)、
+  **T2**(每项独立拟合)。方案 §11 指定 M1 的 **T2** 为主分析策略。
+* **硬标签模式** —— 只有二值输出或读出不完整时,按预定格式解析 0 或 1,
+  策略 **H**。需要连续分数的主对照停用,其余队列分析照常。
 
-* **T0** 固定 0,不拟合。
-* **T1** 把四项表型合并,拟合**一个**阈值。
-* **T2** 为每项表型独立拟合阈值。M1–T2 是预指定的主策略。
+**缺失候选绝不作零概率处理**(§11)。分数缺失按预先登记的硬标签回退并报告
+数量;硬标签也缺失则记 INVALID,计入技术失败。
 
-关键纪律:T 的阈值只用全部 D1 拟合**一次**,候选网格只能来自训练区的分数
-—— 禁止用 T 的分数分布生成网格。阈值优化不等于概率校准;若不测概率可靠性,
-不作校准主张。
+关键纪律:**每折仅用训练侧拟合,禁止按留出侧分数生成网格**(§12)。阈值优化
+不等于概率校准;若不测概率可靠性,不作校准主张。
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 
-from cv1.queries.catalog import PHENOTYPES
+from cohort_validity.queries.catalog import PHENOTYPES
+
+#: 判定策略。登记顺序即并列时的优先序(方案 §8「按登记顺序」)。
+Strategy = Literal["H", "T0", "T1", "T2"]
+STRATEGY_ORDER: tuple[Strategy, ...] = ("H", "T0", "T1", "T2")
+
+#: 需要连续分数的策略。端点只给二值时这些一律停用。
+SCORE_STRATEGIES = frozenset({"T0", "T1", "T2"})
 
 #: T2 的每类最小样本数。任一类少于它就退回 T1(方案 §12)。
 MIN_CLASS_FOR_T2 = 20
@@ -29,15 +39,19 @@ MIN_DISTINCT_SCORES = 3
 
 @dataclass(frozen=True)
 class Observation:
-    """训练区的一条带分数的判定。
+    """训练区的一条判定。
 
-    ``score`` 为 None 表示读出失败。方案 §12「缺失不补零」—— 这类观测被
+    ``score`` 为 None 表示分数读出失败。方案 §12「缺失不补零」—— 这类观测被
     排除在拟合之外并计数,不能当作 s=0 参与。
+
+    ``hard_label`` 是同一次调用解析出的二值答案,在分数缺失时作为**预先登记的
+    回退**(§11)。两者都缺则这条判定是 INVALID。
     """
 
     phenotype: str
     score: float | None
     reference: int | None
+    hard_label: int | None = None
 
 
 @dataclass
@@ -191,6 +205,58 @@ def fit_t2(
 def apply(score: float | None, threshold: float) -> int | None:
     """把一个分数判成 0/1。读出失败返回 None,记入技术失败,**不补零**。"""
     return None if score is None else int(score >= threshold)
+
+
+@dataclass(frozen=True)
+class Resolution:
+    """一次判定的最终标签,连同它是怎么来的。"""
+
+    label: int | None
+    source: Literal["score", "hard_fallback", "invalid", "hard"]
+
+    @property
+    def is_invalid(self) -> bool:
+        return self.label is None
+
+
+def resolve(
+    observation: Observation, *, strategy: Strategy, threshold: float = 0.0
+) -> Resolution:
+    """按策略与读出情况得出最终标签 —— 方案 §11 的回退阶梯。
+
+    ===============  ==============================================
+    情况              结果
+    ===============  ==============================================
+    策略 H            直接用硬标签;缺失则 INVALID
+    有分数            按阈值判定,``source='score'``
+    无分数、有硬标签   回退到硬标签,``source='hard_fallback'``,**必须报告数量**
+    两者都无          INVALID,计入技术失败 I
+    ===============  ==============================================
+
+    这个阶梯是预先登记的,不是运行时的权宜。**禁止按答案重试**(§11)。
+    """
+    if strategy == "H":
+        if observation.hard_label is None:
+            return Resolution(None, "invalid")
+        return Resolution(int(observation.hard_label), "hard")
+
+    if observation.score is not None:
+        return Resolution(int(observation.score >= threshold), "score")
+
+    if observation.hard_label is not None:
+        return Resolution(int(observation.hard_label), "hard_fallback")
+
+    return Resolution(None, "invalid")
+
+
+def available_strategies(*, has_scores: bool) -> tuple[Strategy, ...]:
+    """端点能力决定可用策略(方案 §11)。
+
+    **选择分支只依据可用字段和技术有效性,不能依据哪套结果更好。**
+    """
+    if has_scores:
+        return STRATEGY_ORDER
+    return tuple(s for s in STRATEGY_ORDER if s not in SCORE_STRATEGIES)
 
 
 @dataclass

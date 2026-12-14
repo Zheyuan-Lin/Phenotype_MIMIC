@@ -10,8 +10,8 @@ import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from cv1.metrics.cohort import QueryScore, Record, score_query
-from cv1.queries.catalog import PHENOTYPES, Query
+from cohort_validity.metrics.cohort import QueryScore, Record, score_query
+from cohort_validity.queries.catalog import PHENOTYPES, Query
 
 # ---------------------------------------------------------------- E09a
 
@@ -225,7 +225,7 @@ def leave_one_phenotype_out(
     方案 §14 E09d:原差接近 0 时**不计算贡献百分比** —— 一个接近零的分母会
     把噪声放大成「某表型贡献了 300%」。
     """
-    from cv1.metrics.cohort import required_phenotypes
+    from cohort_validity.metrics.cohort import required_phenotypes
 
     baseline = sum(score_query(records, q).failures for q in queries)
     out: dict[str, dict[str, object]] = {}

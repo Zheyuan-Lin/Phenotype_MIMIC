@@ -12,7 +12,7 @@ import itertools
 
 import pytest
 
-from cv1.metrics.cohort import (
+from cohort_validity.metrics.cohort import (
     INVALID,
     Record,
     membership_mismatch_rate,
@@ -20,7 +20,7 @@ from cv1.metrics.cohort import (
     required_phenotypes,
     score_query,
 )
-from cv1.queries.catalog import (
+from cohort_validity.queries.catalog import (
     BY_ID,
     CATALOG,
     PHENOTYPES,

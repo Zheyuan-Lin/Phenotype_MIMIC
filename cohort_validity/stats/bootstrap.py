@@ -15,8 +15,8 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from cv1.metrics.cohort import Record, primary_endpoint
-from cv1.queries.catalog import CATALOG, Query
+from cohort_validity.metrics.cohort import Record, primary_endpoint
+from cohort_validity.queries.catalog import CATALOG, Query
 
 SEED = 271828
 N_DRAWS = 5000

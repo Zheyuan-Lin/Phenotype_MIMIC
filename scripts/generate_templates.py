@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cv1.contract.schemas import TABLES  # noqa: E402
+from cohort_validity.contract.schemas import TABLES  # noqa: E402
 
 OUT = Path(__file__).resolve().parents[1] / "templates"
 
@@ -31,7 +31,7 @@ def main() -> int:
     lines = [
         "# 数据契约空表(方案 §20)",
         "",
-        "由 `scripts/generate_templates.py` 从 `cv1/contract/schemas.py` 生成。",
+        "由 `scripts/generate_templates.py` 从 `cohort_validity/contract/schemas.py` 生成。",
         "**不要手工编辑** —— 改契约,然后重新生成。",
         "",
         "这些文件是空表:只有表头。任何一张出现数据行都说明受限数据被写进了",

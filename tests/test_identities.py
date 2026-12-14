@@ -12,22 +12,22 @@ import random
 
 import pytest
 
-from cv1.metrics.cohort import Record, score_query
-from cv1.metrics.decompose import (
+from cohort_validity.metrics.cohort import Record, score_query
+from cohort_validity.metrics.decompose import (
     MembershipSplit,
     decompose_pair,
     leave_one_phenotype_out,
     membership_split,
     permute_error_placement,
 )
-from cv1.metrics.estimates import (
+from cohort_validity.metrics.estimates import (
     comorbidity,
     odds_ratio,
     proportion,
     proportion_difference,
     substitution_diagnostic,
 )
-from cv1.queries.catalog import BY_ID, CATALOG, PHENOTYPES, all_label_combinations
+from cohort_validity.queries.catalog import BY_ID, CATALOG, PHENOTYPES, all_label_combinations
 
 ALL_COMBOS = all_label_combinations()
 

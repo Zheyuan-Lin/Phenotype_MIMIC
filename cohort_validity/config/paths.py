@@ -1,7 +1,7 @@
 """数据位置解析。
 
 仓库内**不存在**任何相对数据路径。所有受限数据都住在受控区,位置由环境变量
-``CV1_DATA_ROOT`` 给出。未设置时任何导入即失败 —— 这是刻意的:一个忘了设置
+``CV_DATA_ROOT`` 给出。未设置时任何导入即失败 —— 这是刻意的:一个忘了设置
 环境变量的脚本不应该退化成在仓库里找数据,然后悄悄写出一棵新的数据树。
 
 方案 §4 把角色的可见性写成硬要求。这里只负责一件事:让「数据在哪」成为一个
@@ -13,7 +13,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-ENV_VAR = "CV1_DATA_ROOT"
+ENV_VAR = "CV_DATA_ROOT"
 
 #: 受控区下的子树。每一棵的可见角色不同,见 docs/ROLES.md。
 SUBTREES = {
@@ -25,7 +25,7 @@ SUBTREES = {
 
 
 class DataRootNotConfigured(RuntimeError):
-    """``CV1_DATA_ROOT`` 未设置或不可用。"""
+    """``CV_DATA_ROOT`` 未设置或不可用。"""
 
 
 def data_root() -> Path:
@@ -38,7 +38,7 @@ def data_root() -> Path:
     if not raw:
         raise DataRootNotConfigured(
             f"{ENV_VAR} 未设置。受限数据不在仓库内,必须显式指向受控区,"
-            f"例如 export {ENV_VAR}=~/mimic-controlled/cv1"
+            f"例如 export {ENV_VAR}=~/mimic-controlled/cv2"
         )
     root = Path(raw).expanduser()
     if not root.is_absolute():

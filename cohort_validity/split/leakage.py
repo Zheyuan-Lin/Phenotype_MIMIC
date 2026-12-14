@@ -1,7 +1,11 @@
-"""泄漏扫描与物理隔离断言 —— 方案 §4 第 ④ 项。
+"""隔离断言 —— 方案 CV2 §1、§4。
+
+CV2 不再以历史使用经历决定纳入,所以**没有**「T 对历史是否暴露」这类检查。
+保留下来的是三件与端点是否冻结无关的事:患者隔离、重复检查、答案字段检查,
+外加一条新的 —— 本轮脚本不得加载任何旧产物。
 
 这些函数的唯一职责是**报错**。它们不修复、不警告、不过滤 —— 方案 §20 要求
-生产环境的三次破坏测试「均应报错」,所以这里的每一条都是硬失败。
+注入跨组重复、答案字段、非法运算时「脚本必须拒绝」,所以每一条都是硬失败。
 
 一个安静地跳过了问题行的流水线,比一个崩掉的流水线危险得多:前者会给出一个
 看起来合理的数。
@@ -9,7 +13,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 
 #: 请求载荷里绝不允许出现的字段名。方案 §4:推理侧只见随机键、单条正文和
 #: 对应定义 —— 看不到患者号、分区、参考答案、旧预测或查询条件。
@@ -95,25 +99,47 @@ def assert_fit_region_clean(
         )
 
 
-def assert_t_unexposed(
-    t_groups: Collection[str],
-    exposed_groups: Collection[str],
-    unknown_groups: Collection[str] = (),
-) -> None:
-    """断言 T 中不含任何已暴露或暴露情况未知的组(方案 §1、§4)。
+#: 旧产物的路径特征。方案 §1:新流程不读旧评分、阈值、预测、病例批注或
+#: 排除名单;§19 放行条件:新脚本不加载过去的预测、阈值或缓存。
+LEGACY_PATH_PATTERNS = (
+    "mipa-workspace",
+    "legacy-copy",
+    "/MIPA/",
+    "_archive",
+    "wave1",
+    "wave2",
+    "pre_resplit",
+)
 
-    ``unknown`` 一律不得进 T —— 方案 §1 明令「不能把无法核对写成没有重叠」。
+
+def assert_no_legacy_inputs(input_paths: Iterable[str]) -> None:
+    """断言本轮的输入清单里没有旧项目的产物。
+
+    方案 §19 第 1 步的放行条件就是这一句:**新脚本不加载过去的预测、阈值
+    或缓存**。CV2 的全部结果必须可追溯到本轮请求,一个从旧目录读进来的分数
+    会让整张表失去这个性质,而且事后极难发现 —— 它看起来和新算的一模一样。
     """
-    exposed_in_t = set(t_groups) & set(exposed_groups)
-    if exposed_in_t:
+    offending = [
+        path
+        for path in input_paths
+        if any(pattern in path for pattern in LEGACY_PATH_PATTERNS)
+    ]
+    if offending:
         raise LeakageError(
-            f"T 含 {len(exposed_in_t)} 个已暴露组:{sorted(exposed_in_t)[:5]}"
+            f"输入清单含 {len(offending)} 条指向旧项目的路径:{offending[:3]}。"
+            "本轮结果必须全部可追溯到本轮请求,旧缓存一律禁用。"
         )
-    unknown_in_t = set(t_groups) & set(unknown_groups)
-    if unknown_in_t:
+
+
+def assert_fresh_run(run_id: str, existing_run_ids: Collection[str]) -> None:
+    """断言这是一个全新的运行编号(方案 §1:全新 run_id 与独立输出目录)。
+
+    覆盖旧运行会让「这个数是哪一版算的」变成无法回答的问题。
+    """
+    if run_id in existing_run_ids:
         raise LeakageError(
-            f"T 含 {len(unknown_in_t)} 个暴露情况未知的组:"
-            f"{sorted(unknown_in_t)[:5]}。未知不得进 T。"
+            f"运行编号 {run_id!r} 已存在。不覆盖旧运行 —— 新建批次,"
+            "旧的留着供追溯。"
         )
 
 
@@ -123,11 +149,12 @@ def full_scan(
     visit_keys: Mapping[str, Collection[str]],
     text_hashes: Mapping[str, Collection[str]],
     duplicate_groups: Mapping[str, Collection[str]],
-    t_groups: Collection[str] = (),
-    exposed_groups: Collection[str] = (),
-    unknown_groups: Collection[str] = (),
+    input_paths: Iterable[str] = (),
 ) -> dict[str, str]:
-    """跑完方案 §4 第 ④ 项的全部四类交集检查,外加 T 与历史的二次比对。
+    """跑完方案 §4「划分前的三项核查」的交集部分,外加输入清单检查。
+
+    方案 §4 第 3 条:按组检查 D0 与 D1、每轮拟合与留出侧的键交集,
+    **每项交集均应为零**。
 
     Returns:
         每项检查的结论。全部通过才返回;任何一项失败都抛 :class:`LeakageError`。
@@ -136,12 +163,12 @@ def full_scan(
     assert_disjoint(visit_keys, what="住院键")
     assert_disjoint(text_hashes, what="文本哈希")
     assert_disjoint(duplicate_groups, what="重复组")
-    if t_groups:
-        assert_t_unexposed(t_groups, exposed_groups, unknown_groups)
+    if input_paths:
+        assert_no_legacy_inputs(input_paths)
     return {
         "patient_keys": "disjoint",
         "visit_keys": "disjoint",
         "text_hashes": "disjoint",
         "duplicate_groups": "disjoint",
-        "t_vs_history": "clean" if t_groups else "skipped (T 尚未抽取)",
+        "legacy_inputs": "none" if input_paths else "skipped (未提供输入清单)",
     }

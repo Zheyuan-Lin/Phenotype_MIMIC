@@ -11,8 +11,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from cv1.metrics.cohort import Record
-from cv1.queries.catalog import PHENOTYPES
+from cohort_validity.metrics.cohort import Record
+from cohort_validity.queries.catalog import PHENOTYPES
 
 Side = Literal["reference", "prediction"]
 

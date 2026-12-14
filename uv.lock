@@ -274,6 +274,36 @@ wheels = [
 ]
 
 [[package]]
+name = "cohort-validity"
+version = "0.1.0"
+source = { editable = "." }
+
+[package.optional-dependencies]
+acquire = [
+    { name = "db-dtypes" },
+    { name = "google-cloud-bigquery" },
+    { name = "pandas" },
+]
+dedup = [
+    { name = "datasketch" },
+]
+dev = [
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "datasketch", marker = "extra == 'dedup'", specifier = ">=1.6" },
+    { name = "db-dtypes", marker = "extra == 'acquire'", specifier = ">=1.2" },
+    { name = "google-cloud-bigquery", marker = "extra == 'acquire'", specifier = ">=3.25" },
+    { name = "pandas", marker = "extra == 'acquire'", specifier = ">=2.2" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
+]
+provides-extras = ["acquire", "dedup", "dev"]
+
+[[package]]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -353,36 +383,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/76/4c/828e5e5b73593ed694896aaaa5ee532883529090932f6e1704169b56da0b/cryptography-51.0.1-pp312-pypy312_pp80-manylinux_2_34_x86_64.whl", hash = "sha256:1f4ade0139eedcecb3777744c75b200b1886ca5d039f817030f5b6f49fdc40b8", size = 4878349, upload-time = "2026-12-04T04:10:34.726Z" },
     { url = "https://files.pythonhosted.org/packages/e5/b7/c528a77e13748c9cca7c23a270e5bd7400ef3697cf0951b768ffab254d3a/cryptography-51.0.1-pp312-pypy312_pp80-win_amd64.whl", hash = "sha256:8d0835ab911560fe3f05a7788962702100bdc7a0673448f9079fe1daf5218a80", size = 3930455, upload-time = "2026-12-04T04:10:36.457Z" },
 ]
-
-[[package]]
-name = "cv1"
-version = "0.1.0"
-source = { editable = "." }
-
-[package.optional-dependencies]
-acquire = [
-    { name = "db-dtypes" },
-    { name = "google-cloud-bigquery" },
-    { name = "pandas" },
-]
-dedup = [
-    { name = "datasketch" },
-]
-dev = [
-    { name = "pytest" },
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "datasketch", marker = "extra == 'dedup'", specifier = ">=1.6" },
-    { name = "db-dtypes", marker = "extra == 'acquire'", specifier = ">=1.2" },
-    { name = "google-cloud-bigquery", marker = "extra == 'acquire'", specifier = ">=3.25" },
-    { name = "pandas", marker = "extra == 'acquire'", specifier = ">=2.2" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.0" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
-]
-provides-extras = ["acquire", "dedup", "dev"]
 
 [[package]]
 name = "datasketch"

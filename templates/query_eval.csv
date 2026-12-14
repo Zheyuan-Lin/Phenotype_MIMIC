@@ -1,1 +1,1 @@
-run_id,strategy,qid,record_id,reference_enrolled,predicted_enrolled,outcome,masked_reason,table_version,owner,written_at
+run_id,strategy,outer_fold,qid,record_id,reference_enrolled,predicted_enrolled,outcome,masked_reason,table_version,owner,written_at

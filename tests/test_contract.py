@@ -10,9 +10,15 @@ import csv
 
 import pytest
 
-from cv1.config.paths import ENV_VAR, DataRootNotConfigured, data_root, repo_root, subtree
-from cv1.contract.schemas import COMMON_COLUMNS, TABLES, table
-from cv1.prompts import REQUIRED_PLACEHOLDERS, fingerprints, load
+from cohort_validity.config.paths import (
+    ENV_VAR,
+    DataRootNotConfigured,
+    data_root,
+    repo_root,
+    subtree,
+)
+from cohort_validity.contract.schemas import COMMON_COLUMNS, TABLES, table
+from cohort_validity.prompts import REQUIRED_PLACEHOLDERS, fingerprints, load
 
 REPO = repo_root()
 
@@ -52,7 +58,7 @@ def test_unknown_subtree_is_refused(monkeypatch, tmp_path):
 
 
 def test_repo_contains_no_data_tree():
-    """仓库里不应存在 data/ —— 受限数据住在 CV1_DATA_ROOT 指向的受控区。"""
+    """仓库里不应存在 data/ —— 受限数据住在 CV_DATA_ROOT 指向的受控区。"""
     assert not (REPO / "data").exists(), (
         "仓库根目录出现了 data/。受限数据必须留在受控区之外的仓库之外。"
     )

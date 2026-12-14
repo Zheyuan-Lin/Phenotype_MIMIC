@@ -6,8 +6,8 @@
 
 from __future__ import annotations
 
-from cv1.queries.catalog import PHENOTYPES
-from cv1.thresholds.fit import (
+from cohort_validity.queries.catalog import PHENOTYPES
+from cohort_validity.thresholds.fit import (
     MIN_CLASS_FOR_T2,
     Observation,
     apply,
@@ -163,7 +163,7 @@ def test_apply_uses_greater_or_equal_and_never_zero_fills():
 
 
 def test_threshold_report_rows_carry_the_diagnostics():
-    from cv1.thresholds.fit import ThresholdReport
+    from cohort_validity.thresholds.fit import ThresholdReport
 
     per, _ = fit_t2(balanced("A", n=25))
     report = ThresholdReport(
