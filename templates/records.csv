@@ -1,1 +1,0 @@
-record_id,group_key,subject_key,visit_key,note_key,corpus,text_sha256,normalised_sha256,n_chars,age_at_admission,exclusion_reason,table_version,owner,written_at
