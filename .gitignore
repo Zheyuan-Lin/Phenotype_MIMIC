@@ -69,6 +69,26 @@ env/
 mimic-controlled/
 legacy-copy-*/
 
+# ============================================================
+# 第三道防线:仓库根目录下的 csv 一律拒绝。
+# 2026-12-17 discharge.csv(3.3G)与 radiology.csv(2.7G)被放在根目录,
+# 上面每一条模式都没匹配上 —— *note*.csv 挡不住 discharge.csv。
+# templates/ 与 tests/fixtures/ 都是子目录,所以根目录 csv 永远不合法。
+# ============================================================
+/*.csv
+
+# 外部仓库的克隆:MIPA 数据卡自带 .git,且 labels.csv 带 subject_id 表头。
+# 它在 GitHub 公开可得,按来源引用,不 vendoring 进本仓库。
+MIPA-datacard/
+
+# MIMIC-IV-Note 发布的文件名(没有 note 字样,逐个点名)
+discharge.csv
+discharge_detail.csv
+radiology.csv
+radiology_detail.csv
+**/discharge*.csv
+**/radiology*.csv
+
 # 允许的例外:空表模板与合成夹具必须能进 git
 !templates/**/*.csv
 !tests/fixtures/**/*.csv
