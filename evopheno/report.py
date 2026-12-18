@@ -1,0 +1,119 @@
+"""scores.json 与 paired.json —— 规范 §4.1 文件接口。
+
+逐例文件、原文、提示、模型回复、映射、参考及未决清单留在受控区;**对外只输出
+经审批的汇总**,所以这两份文件里没有 doc_key、patient_key 和任何原句。
+
+两处按审查 2026-12-18 修正:
+
+* **范围与版本只从清单取**,不再接受调用方重新传入的 scope 和可空运行号 ——
+  原先可以传入与实际计算不一致的范围。
+* **整目录原子发布**。原先顺序覆盖两个文件,第二份若因非有限数值被
+  `allow_nan=False` 拒绝,第一份已经更新而第二份还是上一轮的,留下新旧混合。
+"""
+
+import json
+import os
+import shutil
+import tempfile
+
+from .contract import fail
+from .score import unestimable
+
+SPEC = "EvoPheno-v1.0"
+
+#: 资源字段白名单。只收数值,不转发任意嵌套日志 —— 日志里可能有逐例报错内容。
+RESOURCE_FIELDS = ("model_requests", "child_requests", "retries", "tool_calls",
+                   "input_tokens", "output_tokens", "latency_seconds")
+
+
+def _resource_change(raw):
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        fail("resource_change 必须是对象")
+    unknown = sorted(set(raw) - set(RESOURCE_FIELDS))
+    if unknown:
+        fail(f"resource_change 含白名单之外的字段 {unknown}")
+    for name, value in raw.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            fail(f"resource_change.{name} 必须是数值,收到 {value!r}")
+        if value != value or value in (float("inf"), float("-inf")):
+            fail(f"resource_change.{name} 不是有限数值")
+    return dict(raw)
+
+
+def _binding(manifest, out):
+    """版本绑定 —— 报告要能回答"这个数是哪一批、按哪版参考算的"。"""
+    meta = manifest["meta"]
+    return {
+        "spec": SPEC,
+        "scoring_version": meta["scoring_version"],
+        "dataset_version": meta["dataset_version"],
+        "split": meta["split"],
+        "reference_sha256": meta["reference_sha256"],
+        "baseline_run_id": meta["baseline_run_id"],
+        "candidate_run_id": meta["candidate_run_id"],
+        "task_scope": list(manifest["scope"]),
+        "expected_keys": manifest["k"],          # K 来自清单,不是实收行数
+        "received_keys": out["n_keys"],
+        "disabled_tasks": len(manifest["disabled"]),
+    }
+
+
+def scores_document(out, manifest):
+    """§4.1 `scores.json`。`expected_keys` 是清单的 K,`received_keys` 另列 ——
+    两者相等由 reconcile 保证,报告里仍分开写,便于审阅者自己核。"""
+    pooled = out["pooled"]
+    first = pooled[next(iter(pooled))]
+    return {
+        **_binding(manifest, out),
+        "reference_mask": {"expected_keys": manifest["k"],
+                           "valid_references": first["n"],
+                           "missing": first["missing"]},
+        "patients": out["patients"],
+        "by_phenotype": out["by_phenotype"],
+        "pooled": pooled,
+        "macro_f1": out["macro_f1"],
+        "completeness": out.get("completeness"),
+        "unestimable": {
+            "by_phenotype": {p: {run: unestimable(s) for run, s in runs.items()}
+                             for p, runs in out["by_phenotype"].items()},
+            "pooled": {run: unestimable(s) for run, s in pooled.items()},
+        },
+    }
+
+
+def paired_document(out, manifest, resource_change=None):
+    """§4.1 `paired.json`。"""
+    return {
+        **_binding(manifest, out),
+        "transition": out["transition"],
+        **out["paired"],
+        # §3.4:资源变化由调用方从 events.jsonl 汇总后传入,评分器不自行推断 ——
+        # 不能把更多调用带来的收益直接归因于技能。
+        "resource_change": _resource_change(resource_change),
+    }
+
+
+def write_reports(out, manifest, out_dir, resource_change=None):
+    """原子发布。两份先全部序列化成功,再整目录换入。"""
+    documents = {
+        "scores.json": scores_document(out, manifest),
+        "paired.json": paired_document(out, manifest, resource_change),
+    }
+    blobs = {name: json.dumps(doc, ensure_ascii=False, indent=1,
+                              allow_nan=False) + "\n"
+             for name, doc in documents.items()}          # 任一失败则一份都不写
+
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    staging = tempfile.mkdtemp(prefix=".reports-", dir=out_dir.parent)
+    try:
+        for name, blob in blobs.items():
+            (out_dir.parent / staging / name).write_text(blob, encoding="utf-8")
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        os.rename(staging, out_dir)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    return [out_dir / name for name in sorted(blobs)]

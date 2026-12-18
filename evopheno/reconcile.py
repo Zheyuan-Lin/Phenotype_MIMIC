@@ -1,0 +1,73 @@
+"""评分前的键核对 —— 规范 §3「先锁分母,再看结果」。
+
+分母来自 manifest(独立的启用任务清单),**不是收到的行数**。要求:
+
+    keys(baseline) = keys(candidate) = S
+
+只比两侧相等是不够的 —— 两侧同时漏同一行会通过,而结论可以反转(审查 2026-12-18)。
+参考值由清单从受控参考表关联,预测行不携带 gold。
+"""
+
+from .contract import FINAL_STATES, PENDING_STATES, fail
+
+PREDICTION_FIELDS = ("run_id", "split", "doc_key", "phenotype", "final_state")
+
+
+def _keyed(rows, manifest, run, run_id):
+    """逐运行建 (doc_key, phenotype) -> 终态,并绑定运行号、分区与启用范围。"""
+    out = {}
+    for row in rows:
+        missing = [f for f in PREDICTION_FIELDS if f not in row]
+        if missing:
+            fail(f"{run} 行缺字段 {missing}")
+        stray = sorted(set(row) - set(PREDICTION_FIELDS))
+        if stray:
+            # gold 与 patient_key 要单独说清楚:它们不是"多余字段",是越权。
+            why = {"gold": "参考只能由受控参考表关联 —— 预测自带参考等于让被评者提供答案",
+                   "patient_key": "预测端不得知道患者身份 —— 只有评分器可以关联患者"}
+            note = "；".join(why[f] for f in stray if f in why)
+            fail(f"{run} 的预测行含不该有的字段 {stray}" + (f"。{note}" if note else ""))
+        key = (row["doc_key"], row["phenotype"])
+        if row["run_id"] != run_id:
+            fail(f"{run} 混入了运行号 {row['run_id']!r},清单声明的是 {run_id!r}")
+        if row["split"] != manifest["meta"]["split"]:
+            fail(f"{run} 的 {key[0]}/{key[1]} 分区为 {row['split']!r},"
+                 f"清单声明的是 {manifest['meta']['split']!r}")
+        if key in out:
+            fail(f"{run} 存在重复键 {key[0]}/{key[1]}")
+        if key in manifest["disabled"]:
+            fail(f"{run} 的 {key[0]}/{key[1]} 是 DISABLED 任务,不应发请求也不应评分")
+        if key not in manifest["keys"]:
+            fail(f"{run} 的 {key[0]}/{key[1]} 不在启用任务清单里")
+        if row["final_state"] in PENDING_STATES:
+            fail(f"{run} 的 {key[0]}/{key[1]} 仍为 {row['final_state']},"
+                 "评分前必须全部终结 —— 不得把缺行补成 FAIL")
+        if row["final_state"] not in FINAL_STATES:
+            fail(f"{run} 的 {key[0]}/{key[1]} 终态非法:{row['final_state']!r},"
+                 f"只允许 {list(FINAL_STATES)}")
+        out[key] = row["final_state"]
+
+    expected = manifest["keys"]
+    if set(out) != expected:
+        short, extra = sorted(expected - set(out)), sorted(set(out) - expected)
+        fail(f"{run} 与清单不符:缺 {len(short)} 个 {short[:3]},"
+             f"多 {len(extra)} 个 {extra[:3]}(K = {manifest['k']})")
+    return out
+
+
+def unify(baseline, candidate, manifest):
+    """两份预测 + 清单 -> 一张合表,或 DataError。
+
+    参考值取自清单,所以"两侧同时改标"在这里不可能发生 —— 两侧根本不提供参考。
+    """
+    meta = manifest["meta"]
+    base = _keyed(baseline, manifest, "baseline", meta["baseline_run_id"])
+    cand = _keyed(candidate, manifest, "candidate", meta["candidate_run_id"])
+
+    rows = []
+    for key in sorted(manifest["keys"]):
+        rows.append({"patient_key": manifest["patient_of"][key[0]],
+                     "doc_key": key[0], "phenotype": key[1],
+                     "gold": manifest["gold"][key],
+                     "baseline": base[key], "candidate": cand[key]})
+    return rows

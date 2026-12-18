@@ -1,0 +1,76 @@
+"""三条状态轴、错误码与任务键 —— 规范 §1.2、§3.1。两个模块共用。
+
+三条轴**必须分列**(§3.1):任务是否启用决定是否发请求,参考是否可用决定是否
+能评分,模型输出决定本次预测结果。未请求、参考缺失、标注分歧、模型弃权和明确
+阴性不允许共用同一编码。
+
+全部检查抛 DataError,**不用 assert** —— `python -O` 会把断言整个去掉,那样
+"检查没跑"会伪装成"检查通过"。
+"""
+
+#: 16 个临床表型。`none` 不是第 17 项(§2.1),它是"以上均无"的派生判断。
+PHENOTYPES = (
+    "alcohol_abuse", "c_diff_complication", "c_diff_past", "dementia",
+    "depression", "diabetes_type_1", "diabetes_type_2", "hfpef", "hfref",
+    "hypertension", "metastatic_cancer", "obesity", "rheumatoid_arthritis",
+    "sle", "vte_complication", "vte_past",
+)
+
+TASK_STATES = ("ENABLED", "DISABLED")
+REFERENCE_STATES = ("POS", "NEG", "MISSING")
+FINAL_STATES = ("POS", "NEG", "UNKNOWN", "FAIL")
+
+#: 终态之前的生命周期状态。评分前仍有这些即拒绝出报告(§1.2),
+#: **不得把缺行直接补成 FAIL**。
+PENDING_STATES = ("PENDING", "RUNNING")
+
+#: 金标取值。null 表示参考缺失。
+GOLD_VALUES = (0, 1, None)
+
+#: 合同类错误码 —— 可返回给 Agent 修正(§2.4 校验次序即此顺序)。
+CONTRACT_ERRORS = ("SCHEMA", "MISSING_EVIDENCE", "OUT_OF_VIEW", "BAD_QUOTE",
+                   "AMBIGUOUS_QUOTE", "POLICY", "PARTIAL_ABSENCE")
+
+#: 技术类错误码 —— 与模型 Unknown 分开计数(§2.3)。
+TECHNICAL_ERRORS = ("TIMEOUT", "CONTEXT_LOSS", "BUDGET")
+
+#: 配对转移表的四个类别,行列同序(§3.3)。
+CLASSES = ("C", "E", "U", "X")
+
+
+class DataError(RuntimeError):
+    """数据不满足规范要求。一律中止,不降级为警告。"""
+
+
+def fail(msg):
+    raise DataError(msg)
+
+
+def task_key(row):
+    """§1.2:`task_key = (doc_key, phenotype)`。"""
+    return row["doc_key"], row["phenotype"]
+
+
+def classify(final_state, gold):
+    """终态 × 金标 -> C / E / U / X(§3.3)。只对有有效金标的键调用。
+
+    C 正确、E 明确答错、U 未决、X 技术失败。**U 与 X 绝不并入 NEG。**
+
+    自行校验而不假定调用方已校验:原先任何未识别状态都会落进"非阳性"比较,
+    `classify("MAYBE", 0)` 返回 C(审查 2026-12-18)。
+    """
+    if final_state not in FINAL_STATES:
+        fail(f"终态非法:{final_state!r},只允许 {list(FINAL_STATES)}")
+    if gold not in (0, 1) or isinstance(gold, bool):
+        fail(f"金标必须是 0 或 1 才能分类,收到 {gold!r} —— 缺参考的键不参与分类")
+    if final_state == "UNKNOWN":
+        return "U"
+    if final_state == "FAIL":
+        return "X"
+    answered_positive = final_state == "POS"
+    return "C" if answered_positive == (gold == 1) else "E"
+
+
+def ratio(numerator, denominator):
+    """分母为零返回 None —— §3.2「零分母返回 null 和原因」,不返回 0。"""
+    return None if not denominator else numerator / denominator
