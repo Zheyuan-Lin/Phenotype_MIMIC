@@ -50,6 +50,19 @@ def _locate(unit, quote, raw):
         at = found + 1          # 重叠也算 —— 唯一性要看全部出现位置
 
 
+def locate_unique(unit, quote, raw):
+    """定位并要求唯一 —— **S5 与 S7 共用同一个定位器**(§03.4)。
+
+    返回 `(start, end)`;定位不到或不唯一都报错。多次出现要求扩展引文。
+    """
+    found = _locate(unit, quote, raw)
+    if not found:
+        fail(f"原句不在 {unit['id']} 内 —— 逐字匹配,含大小写")
+    if len(found) > 1:
+        fail(f"原句在 {unit['id']} 内出现 {len(found)} 次 —— 须扩展引文才能唯一定位")
+    return found[0]
+
+
 def _schema_error(proposal):
     """结构检查。**先验类型再取值** —— label 是列表时原先会抛 TypeError,
     让一条畸形的模型 JSON 把整批跑崩,而它本该是可修复的 SCHEMA。"""
@@ -77,11 +90,17 @@ def _schema_error(proposal):
     return False
 
 
-def validate(proposal, raw, visible_ids, no_mention="NEG"):
+def validate(proposal, raw, visible_ids, no_mention="NEG", verified_ids=None):
     """返回 `(final_state, error_code, evidence_spans)`。
 
     `final_state` 是 POS / NEG / UNKNOWN,或结构不合格时的 FAIL。
-    `error_code` 通过时为 None,否则是 §2.4 的七个合同错误码之一。
+    `error_code` 通过时为 None,否则是七个合同错误码之一。
+
+    Args:
+        visible_ids: 工具**实际展示过**的单元。引文必须落在其中。
+        verified_ids: 确认发给模型且未截断的单元。`NO_MENTION` 的覆盖前提看它 ——
+            未知截断状态不得计为已读(§03.3),所以默认 None 意味着"覆盖未知",
+            此时 `NO_MENTION` 一律 PARTIAL_ABSENCE。
     """
     if no_mention not in NO_MENTION_POLICIES:
         fail(f"未提及政策非法:{no_mention!r},只允许 {list(NO_MENTION_POLICIES)}")
@@ -121,15 +140,18 @@ def validate(proposal, raw, visible_ids, no_mention="NEG"):
     if basis == "NO_MENTION":
         if no_mention != label:
             return "FAIL", "POLICY", []
-        # 「已读完整原文」是 NO_MENTION 的前提,按**精确集合**比 —— 原先比的是
-        # 计数,于是把同一个 id 传两遍就能冒充读全了(审查 2026-12-18)。
-        if visible != set(by_id):
+        # 「已读完整原文」是 NO_MENTION 的前提,按**精确集合**比,且比的是
+        # `verified` 不是 `included`:展示过不等于确认发给模型且未截断(§03.3)。
+        # 覆盖未知(verified_ids=None)时一律当作未读全 —— 空集合永远不是 FULL。
+        verified = set(verified_ids or ())
+        if not by_id or verified != set(by_id):
             return "FAIL", "PARTIAL_ABSENCE", []
 
     return label, None, spans
 
 
-def submit(proposal, raw, visible_ids, no_mention="NEG", repairable=True):
+def submit(proposal, raw, visible_ids, no_mention="NEG", repairable=True,
+           verified_ids=None):
     """S7 的提交闸门。返回尝试结果,**不自己写终态**。
 
     | 情况 | final_state | error_code | 终态行数 |
@@ -141,7 +163,8 @@ def submit(proposal, raw, visible_ids, no_mention="NEG", repairable=True):
     `outcome` 是「这一步该报什么」:还能修时报错误码,终结时报终态。可信执行器
     据 `terminal` 决定是否调 `Scheduler.commit`。
     """
-    state, code, spans = validate(proposal, raw, visible_ids, no_mention)
+    state, code, spans = validate(proposal, raw, visible_ids, no_mention,
+                                  verified_ids=verified_ids)
     if code is None:
         return {"final_state": state, "outcome": state, "error_code": None,
                 "evidence": spans, "terminal": True}

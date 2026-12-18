@@ -1,0 +1,151 @@
+"""共享预算 —— 规范 v1.1 §02.3「计费与所有权」。
+
+**预算以运行和任务键绑定,整个任务只有一份。** 父子分支共用;禁止在 workspace
+构造时重新注入额度 —— 换个新 Budget 就能把耗尽的额度清零。
+
+核心是三元核算:发送前在事务里检查 `used + reserved + requested ≤ cap`。只记
+`used` 是不够的 —— 并行分支各自"还没花"的额度必须先占住,否则两个分支会各自
+通过检查再双双发出。
+
+**超时不视作免费。** 预留在发送前就扣,请求发出去了额度就是用掉了;只有能证明
+未发出才允许撤销。用量未知时保留保守预留(`run.json` 的
+`unknown_usage_policy: hold_reservation`),等幂等查账之后再结算。
+"""
+
+import contextlib
+import threading
+
+from ..contract import fail
+
+#: 可管控的额度。深度不在这里 —— 它按父子**路径**算,不是累加量。
+BUDGET_FIELDS = ("model_requests", "tool_steps", "input_tokens", "output_tokens",
+                 "concurrent_requests")
+
+#: 路径深度与截止时间单独管,因为它们不是"花掉就少一点"的量。
+LIMIT_FIELDS = ("child_depth", "deadline_ms")
+
+
+def _positive_int(value, what):
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        fail(f"{what}必须是正整数,收到 {value!r} —— 负数会返还额度")
+    return value
+
+
+class Budget:
+    """一个任务一份。检查与写入在同一把锁里。"""
+
+    def __init__(self, *, child_depth=0, deadline_ms=None, **caps):
+        unknown = sorted(set(caps) - set(BUDGET_FIELDS))
+        if unknown:
+            fail(f"预算含未知字段 {unknown},可选 {list(BUDGET_FIELDS)}")
+        for field, cap in caps.items():
+            if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+                fail(f"{field} 的上限必须是有限非负整数,收到 {cap!r}")
+        if isinstance(child_depth, bool) or not isinstance(child_depth, int) \
+                or child_depth < 0:
+            fail(f"child_depth 必须是非负整数,收到 {child_depth!r}")
+        if deadline_ms is not None and (isinstance(deadline_ms, bool)
+                                        or not isinstance(deadline_ms, int)
+                                        or deadline_ms < 1):
+            fail(f"deadline_ms 必须是正整数或 None,收到 {deadline_ms!r}")
+        self.caps = {f: caps.get(f, 0) for f in BUDGET_FIELDS}
+        self.child_depth = child_depth
+        self.deadline_ms = deadline_ms
+        self.used = dict.fromkeys(BUDGET_FIELDS, 0)
+        self.reserved = dict.fromkeys(BUDGET_FIELDS, 0)
+        self._lock = threading.Lock()
+
+    # ------------------------------------------------------------ 核算
+
+    def available(self, field):
+        with self._lock:
+            return self.caps[field] - self.used[field] - self.reserved[field]
+
+    def remaining(self):
+        """给模型看的剩余额度(§05.3「使用运行时显示的剩余额度」)。"""
+        with self._lock:
+            return {f: self.caps[f] - self.used[f] - self.reserved[f]
+                    for f in BUDGET_FIELDS}
+
+    def _take(self, field, amount, bucket):
+        if field not in BUDGET_FIELDS:
+            fail(f"预算字段未知:{field!r}")
+        _positive_int(amount, f"{field} 的消费量")
+        with self._lock:
+            if self.used[field] + self.reserved[field] + amount > self.caps[field]:
+                fail(f"{field} 预算耗尽(上限 {self.caps[field]},已用 "
+                     f"{self.used[field]},预留 {self.reserved[field]},"
+                     f"本次 {amount})—— 资源耗尽不能自动选择任意草稿,"
+                     "也不能伪装成临床不确定")
+            bucket[field] += amount
+
+    def spend(self, field, amount=1):
+        """直接记为已用。工具步这类立即发生、用量已知的动作走这里。"""
+        self._take(field, amount, self.used)
+
+    # -------------------------------------------------------- 预留与结算
+
+    @contextlib.contextmanager
+    def reserve(self, requests=1, *, input_tokens=0, output_tokens=0):
+        """发送前原子预留,返回后结算 —— §04.3 第 2、4 步。
+
+        退出时若未调用 `settle`,预留**保留不释放**:那是"已发出但用量未知"的
+        状态,不能当成没花。只有 `cancel()` 能撤销,且仅限可证明未发出。
+        """
+        self._take("model_requests", requests, self.reserved)
+        for field, amount in (("input_tokens", input_tokens),
+                              ("output_tokens", output_tokens)):
+            if amount:
+                self._take(field, amount, self.reserved)
+        ticket = _Ticket(self, requests, input_tokens, output_tokens)
+        try:
+            yield ticket
+        finally:
+            ticket._close()
+
+
+class _Ticket:
+    """一次预留。结算把预留转成实际用量并释放未用部分。"""
+
+    __slots__ = ("_budget", "_held", "_done")
+
+    def __init__(self, budget, requests, input_tokens, output_tokens):
+        self._budget = budget
+        self._held = {"model_requests": requests, "input_tokens": input_tokens,
+                      "output_tokens": output_tokens}
+        self._done = False
+
+    def settle(self, *, input_tokens=None, output_tokens=None):
+        """按真实用量结算,释放未用预留。未知的那项**保留预留**。"""
+        actual = {"model_requests": self._held["model_requests"],
+                  "input_tokens": input_tokens, "output_tokens": output_tokens}
+        with self._budget._lock:
+            for field, spent in actual.items():
+                held = self._held[field]
+                if spent is None:                 # 用量未知 —— 保守预留留着
+                    continue
+                if isinstance(spent, bool) or not isinstance(spent, int) or spent < 0:
+                    fail(f"{field} 的实际用量必须是非负整数,收到 {spent!r}")
+                self._budget.reserved[field] -= held
+                self._budget.used[field] += spent
+                self._held[field] = 0
+            self._done = True
+
+    def cancel(self):
+        """撤销预留。**仅限能证明请求未发出**(§02.3)。"""
+        with self._budget._lock:
+            for field, held in self._held.items():
+                self._budget.reserved[field] -= held
+                self._held[field] = 0
+            self._done = True
+
+    def _close(self):
+        if self._done:
+            return
+        # 既没结算也没撤销 —— 当成"已发出、用量未知",预留不释放。
+        with self._budget._lock:
+            for field, held in self._held.items():
+                if field != "model_requests" and held:
+                    self._budget.reserved[field] -= held
+                    self._held[field] = 0
+        self._done = True

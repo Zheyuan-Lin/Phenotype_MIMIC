@@ -1,4 +1,4 @@
-"""当前任务工作区 —— 规范 §1.1。
+"""当前任务工作区 —— 规范 v1.1 §01.2、§03.2、§03.3、§05.1。
 
 一个工作区只装**一份小结**和**一个表型定义**。不透明文书键进来,只读视图和原文
 索引出去。即使同一患者也**不读取其他住院** —— 工作区里根本没有别的文书,所以
@@ -7,8 +7,13 @@
 **工作区按任务销毁。** close() 之后任何调用都报错,不会有上一条任务的草稿、提示
 历史或工具返回留下来被下一条复用。
 
-S1–S7 全部挂在这里:S1 读定义、S2 读原文、S3 搜索、S4 回读、S5 记证据、
-S7 校验提交。S6 复核由调用方决定是否发起,不是必经步骤。
+三种范围分别记(§03.3 第 3 条):
+
+* `retrieved` —— 搜到的位置。**搜索命中不算阅读。**
+* `included` —— 工具实际展示过的单元。
+* `verified` —— 确认发给模型**且未被截断**的区间,由网关在模板渲染与上下文校验
+  之后回填。**未知截断状态不得计为 verified**,所以它只能由网关写,工作区自己
+  填不了。`NO_MENTION` 的覆盖前提看的是这一种。
 """
 
 import threading
@@ -16,54 +21,27 @@ import threading
 from ..contract import fail
 from ..skills import text as _text
 from ..skills.validate import submit as _submit
+from .budget import Budget, LIMIT_FIELDS  # noqa: F401  Budget 从这里再导出
 
-#: 预算字段(§2.5)。子任务用同一任务的剩余额度,并行启动前先预留。
-BUDGET_FIELDS = ("model_requests", "tool_steps", "child_depth")
+#: S5 的证据作用(§03.2)。工具不自动裁决,语义由模型负责。
+EVIDENCE_ROLES = ("support", "exclude", "uncertain")
 
+#: S6 的终止动作与可选结论(§06 review.v1)。
+REVIEW_FINDINGS = ("SUPPORT", "EXCLUDE", "CONFLICT", "INSUFFICIENT")
 
-class Budget:
-    """所有分支**共享**的额度。不能靠委派绕开。
+#: 复核子分支可调的工具 —— 只读 S1–S4,**无提交权**(§03.2)。
+REVIEW_TOOLS = ("read_definition", "read_note", "search_note", "read_context")
 
-    上限必须是有限非负整数,消费量必须是正整数 —— 负数消费会**返还**额度
-    (审查 2026-12-18 实测可用负数把用掉的加回来)。检查与写入在同一把锁里,
-    所以两个线程不会各自通过检查再双双写入。
-    """
-
-    def __init__(self, **caps):
-        unknown = sorted(set(caps) - set(BUDGET_FIELDS))
-        if unknown:
-            fail(f"预算含未知字段 {unknown}")
-        for field, cap in caps.items():
-            if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
-                fail(f"{field} 的上限必须是有限非负整数,收到 {cap!r}")
-        self.caps = {f: caps.get(f, 0) for f in BUDGET_FIELDS}
-        self.used = dict.fromkeys(BUDGET_FIELDS, 0)
-        self._lock = threading.Lock()
-
-    def spend(self, field, amount=1):
-        """原子地占用额度。检查与写入不可分开 —— 分开就有交错窗口。"""
-        if field not in BUDGET_FIELDS:
-            fail(f"预算字段未知:{field!r}")
-        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:
-            fail(f"消费量必须是正整数,收到 {amount!r} —— 负数会返还额度")
-        with self._lock:
-            if self.used[field] + amount > self.caps[field]:
-                fail(f"{field} 预算耗尽({self.caps[field]})—— 资源耗尽不能自动选择"
-                     "任意草稿,也不能伪装成临床不确定")
-            self.used[field] += amount
-
-    def remaining(self):
-        with self._lock:
-            return {f: self.caps[f] - self.used[f] for f in BUDGET_FIELDS}
+PAGE_SIZE = 40        # S2/S3 分页的默认页长
 
 
 class Workspace:
-    """一份小结 × 一个表型 = 一个任务(§1.2 `task_key = (doc_key, phenotype)`)。"""
+    """一份小结 × 一个表型 = 一个任务(§01.1 `task_key = (doc_key, phenotype)`)。"""
 
     def __init__(self, doc_key, raw, card, budget, note_sha256=None,
-                 on_submit=None):
-        # 空白正文是数据配置错误,**阻断批次** —— 原先空文书会被判 complete,
-        # 于是 NO_MENTION 直接拿到 NEG(审查 2026-12-18)。
+                 on_submit=None, depth=0):
+        # 空白正文是数据配置错误,**阻断批次** —— 空文书会被判 complete 的话,
+        # NO_MENTION 就直接拿到 NEG 了(§03.3 第 4 条)。
         if not isinstance(raw, str) or not raw.strip():
             fail(f"{doc_key} 的正文为空或全空白 —— 缺正文不能当作缺省阴性,"
                  "数据配置错误应阻断批次")
@@ -71,16 +49,17 @@ class Workspace:
             fail(f"{doc_key} 的原文哈希与清单不符 —— 正文缺失或错版都阻断批次")
         self.doc_key = doc_key
         self.phenotype = card["phenotype"]
+        self.depth = depth
         self._raw = raw
         self._card = dict(card)
         self._budget = budget
         self._units = {u["id"]: u for u in _text.units(raw)}
-        self._shown = []                 # 实际展示过的单元,按原序去重
+        self._retrieved, self._included, self._verified = [], [], []
         self._evidence = []
+        self._reviews = []
         self._last = None
-        # 发它的调度器留下的回执口 —— S7 通过后把结果登记回去,这样 commit
-        # 不必信任一个 outcome 字符串(审查 2026-12-18)。
         self._on_submit = on_submit
+        self._lock = threading.Lock()
         self._open = True
 
     # ---------------------------------------------------------------- 内务
@@ -90,14 +69,38 @@ class Workspace:
             fail(f"工作区 {self.doc_key}/{self.phenotype} 已销毁 —— "
                  "不同任务不得继承任何状态")
 
-    def _show(self, unit_ids):
-        for unit_id in unit_ids:
-            if unit_id not in self._shown:
-                self._shown.append(unit_id)
+    def _mark(self, bucket, unit_ids):
+        with self._lock:
+            for unit_id in unit_ids:
+                if unit_id not in bucket:
+                    bucket.append(unit_id)
         return list(unit_ids)
 
+    def spans(self):
+        """三种范围的当前快照。"""
+        return {"retrieved": list(self._retrieved), "included": list(self._included),
+                "verified": list(self._verified)}
+
+    def confirm_sent(self, unit_ids, *, truncated=None):
+        """网关回填 verified —— **只有它知道模板渲染后实际发出去了什么**。
+
+        `truncated` 为 None 表示截断状态未知,此时一律不计 verified(§03.3)。
+        """
+        self._live()
+        if truncated is not False:
+            return {"verified": list(self._verified), "accepted": []}
+        unknown = [i for i in unit_ids if i not in self._units]
+        if unknown:
+            fail(f"确认发送的单元不存在:{unknown[:5]}")
+        return {"verified": self._mark(self._verified, unit_ids) and
+                list(self._verified), "accepted": list(unit_ids)}
+
+    def coverage(self):
+        """`NO_MENTION` 的覆盖前提看 verified,不看 included。空集永远不是 FULL。"""
+        return _text.coverage(self._raw, self._verified)
+
     def close(self):
-        """按任务销毁,**释放引用**。返回这条任务的只读痕迹,供事件日志登记。
+        """按任务销毁,**释放引用**。返回只读痕迹,供事件日志登记。
 
         不承诺安全擦除 —— 解释器里别处可能还留着副本。这里只保证这个对象不再
         持有正文,并且重复 close 不会再交出痕迹。
@@ -106,8 +109,8 @@ class Workspace:
             fail(f"工作区 {self.doc_key}/{self.phenotype} 已销毁,痕迹只交一次")
         self._open = False
         trace = {"doc_key": self.doc_key, "phenotype": self.phenotype,
-                 "shown": list(self._shown), "evidence": list(self._evidence),
-                 "coverage": _text.coverage(self._raw, self._shown)}
+                 "spans": self.spans(), "evidence": list(self._evidence),
+                 "reviews": list(self._reviews), "coverage": self.coverage()}
         self._raw, self._units, self._evidence = None, {}, []
         return trace
 
@@ -122,14 +125,15 @@ class Workspace:
     # ------------------------------------------------------------ S1 – S5
 
     def read_definition(self):
-        """S1 —— 只读定义卡及版本。"""
+        """S1 —— 只读定义卡及版本。不接受外部表型名。"""
         self._live()
         return dict(self._card)
 
-    def read_note(self, unit_ids=None):
-        """S2 —— 全文或指定单元。能放下时给全文(§2.3「全文优先」)。
+    def read_note(self, unit_ids=None, cursor=None, page_size=PAGE_SIZE):
+        """S2 —— 原序文本、行号、原始字节区间、下一页。
 
-        返回里带 `unread`,因为**搜索过全文不等于读过全文**。
+        省略范围请求全文;过长则分页。返回里带 `unread`,因为**搜索过全文不等于
+        读过全文**,而 `verified` 还要等网关回填。
         """
         self._live()
         self._budget.spend("tool_steps")
@@ -137,57 +141,156 @@ class Workspace:
         unknown = [i for i in wanted if i not in self._units]
         if unknown:
             fail(f"单元不存在:{unknown[:5]} —— 行号越界返回错误")
-        self._show(wanted)
-        return {"units": [dict(self._units[i]) for i in wanted],
-                "coverage": _text.coverage(self._raw, self._shown)}
+        start = _cursor_index(cursor, wanted)
+        page = wanted[start:start + page_size]
+        self._mark(self._included, page)
+        return {"units": [dict(self._units[i]) for i in page],
+                "total": len(wanted),
+                "cursor": page[-1] if start + page_size < len(wanted) else None,
+                "spans": self.spans(), "coverage": self.coverage()}
 
-    def search_note(self, queries):
-        """S3 —— 搜索**完整当前小结**,返回全部命中位置与总数。
+    def search_note(self, queries, cursor=None, page_size=PAGE_SIZE):
+        """S3 —— 搜索**完整当前小结**,返回命中总数、分页位置和游标。
 
-        展示结果只计实际返回的原文片段,所以这里不把命中行计入已读。
+        空命中只返回空集合,**不推断阴性**。命中位置进 `retrieved`,不进 `included`
+        —— 展示结果只计实际返回的原文片段。
         """
         self._live()
         self._budget.spend("tool_steps")
-        hits = _text.search(self._raw, queries)
-        return {"hits": [list(h) for h in hits], "total": len(hits)}
+        hits = [list(h) for h in _text.search(self._raw, queries)]
+        start = int(cursor or 0)
+        if start < 0 or start > len(hits):
+            fail(f"游标越界:{cursor!r},命中 {len(hits)} 处")
+        page = hits[start:start + page_size]
+        self._mark(self._retrieved, [h[0] for h in page])
+        return {"hits": page, "total": len(hits),
+                "cursor": start + page_size if start + page_size < len(hits) else None,
+                "spans": self.spans()}
 
     def read_context(self, anchor, radius=1):
-        """S4 —— 命中行及半径。重叠区合并,未读区显式保留。"""
+        """S4 —— 锚点前后各 radius 个非空行。半径为非负整数。"""
         self._live()
         self._budget.spend("tool_steps")
         ids = _text.context(self._raw, anchor, radius)
-        self._show(ids)
+        self._mark(self._included, ids)
         return {"units": [dict(self._units[i]) for i in ids],
-                "coverage": _text.coverage(self._raw, self._shown)}
+                "spans": self.spans(), "coverage": self.coverage()}
 
     def record_evidence(self, unit, quote, role, when=None, subject=None):
-        """S5 —— 存模型提出的证据关系。
+        """S5 —— 存模型提出的证据关系,返回证据 ID 与区间。
 
         **工具不自动裁决。** 同一事件的支持与反证都保留,语义由模型负责;这里只
-        核对位置能落到原文上。
+        核对位置能在**实际可见范围**内唯一定位 —— 与 S7 共用同一个定位器。
         """
         self._live()
+        if role not in EVIDENCE_ROLES:
+            fail(f"证据作用非法:{role!r},只允许 {list(EVIDENCE_ROLES)}")
         if unit not in self._units:
             fail(f"证据单元不存在:{unit!r}")
-        # 位置与可见性都要在写入前验 —— 原先可以登记从未展示过的文本(审查
-        # 2026-12-18)。S7 自己会拒未展示行,但证据表不该先被写脏。
-        if unit not in self._shown:
+        if unit not in self._included:
             fail(f"{unit} 尚未展示过,不能登记为证据 —— 先 read_note 或 read_context")
-        if quote not in self._units[unit]["text"]:
-            fail(f"原句不在 {unit} 内 —— 逐字匹配,含大小写")
-        item = {"unit": unit, "quote": quote, "role": role,
+        from ..skills.validate import locate_unique
+        span = locate_unique(self._units[unit], quote, self._raw)
+        item = {"evidence_id": f"E{len(self._evidence) + 1:04d}", "unit": unit,
+                "quote": quote, "role": role, "span": span,
                 "when": when, "subject": subject}
         self._evidence.append(item)
         return dict(item)
 
+    def evidence(self, evidence_ids=None):
+        """任务内的证据表。证据 ID 只在任务内有效。"""
+        self._live()
+        if evidence_ids is None:
+            return [dict(e) for e in self._evidence]
+        known = {e["evidence_id"]: e for e in self._evidence}
+        missing = [i for i in evidence_ids if i not in known]
+        if missing:
+            fail(f"证据 ID 不存在:{missing[:5]} —— 只在本任务内有效")
+        return [dict(known[i]) for i in evidence_ids]
+
+    # ---------------------------------------------------------------- S6
+
+    def review(self, question, evidence_ids=(), *, max_depth=1):
+        """S6 —— 开一个只读复核分支。**无提交权**,终止动作是 `return_review`。
+
+        子分支只读同一文书和定义,不能读金标或其他分支的病例历史(§05.3)。
+        v1.1 默认深度最多一层。
+        """
+        self._live()
+        if self.depth >= max_depth:
+            fail(f"复核深度已达上限 {max_depth} —— v1.1 默认只允许一层")
+        if not isinstance(question, str) or not question.strip():
+            fail("复核问题不能为空")
+        return ReviewBranch(self, question, self.evidence(list(evidence_ids)))
+
+    def accept_review(self, finding, evidence):
+        """父任务接收复核意见。**不自动改写主答案**(§05.3)。
+
+        复核者发现新证据时,必须把原文与位置返回父任务,父任务接收后才可引用。
+        """
+        self._live()
+        if finding not in REVIEW_FINDINGS:
+            fail(f"复核结论非法:{finding!r},只允许 {list(REVIEW_FINDINGS)}")
+        accepted = []
+        for item in evidence:
+            if set(item) != {"unit", "quote"}:
+                fail("复核证据只允许 unit 与 quote 两个字段")
+            self._mark(self._included, [item["unit"]])
+            accepted.append(self.record_evidence(item["unit"], item["quote"],
+                                                 "uncertain"))
+        record = {"question": None, "finding": finding,
+                  "evidence_ids": [a["evidence_id"] for a in accepted]}
+        self._reviews.append(record)
+        return dict(record)
+
     # ---------------------------------------------------------------- S7
 
     def submit(self, proposal, repairable=True):
-        """S7 —— 只验结构、出处与权限,**禁止调用评分器**。"""
+        """S7 —— 只验结构、出处与权限,**禁止调用评分器**。
+
+        可见范围用 `included`:模型能引的只能是工具实际展示过的行。覆盖前提
+        (`NO_MENTION`)另用 `verified`,由 validate 自己去查。
+        """
         self._live()
-        result = _submit(proposal, self._raw, self._shown,
-                         self._card["no_mention"], repairable=repairable)
+        result = _submit(proposal, self._raw, self._included,
+                         self._card["no_mention"], repairable=repairable,
+                         verified_ids=self._verified)
         self._last = result
         if self._on_submit is not None:
-            self._on_submit(result, list(self._shown))
+            self._on_submit(result, list(self._included))
         return result
+
+
+class ReviewBranch:
+    """S6 的只读子分支。只能调 S1–S4,终止动作 `return_review`。"""
+
+    def __init__(self, parent, question, evidence):
+        self._parent = parent
+        self.question = question
+        self.evidence_in = evidence
+        self.depth = parent.depth + 1
+        self._open = True
+
+    def __getattr__(self, name):
+        if name in REVIEW_TOOLS:
+            return getattr(self._parent, name)
+        if name in ("submit", "review", "accept_review", "close"):
+            fail(f"复核分支不能调用 {name} —— 子任务无提交权,也不能再委派")
+        raise AttributeError(name)
+
+    def return_review(self, finding, evidence=()):
+        """分支返回,**不是 submit**。父任务接收后才可引用其中的证据。"""
+        if not self._open:
+            fail("复核分支已返回")
+        if finding not in REVIEW_FINDINGS:
+            fail(f"复核结论非法:{finding!r},只允许 {list(REVIEW_FINDINGS)}")
+        self._open = False
+        return {"finding": finding, "evidence": [dict(e) for e in evidence]}
+
+
+def _cursor_index(cursor, ordered):
+    if cursor is None:
+        return 0
+    if cursor not in ordered:
+        fail(f"游标 {cursor!r} 不在本次范围内")
+    return ordered.index(cursor) + 1

@@ -92,40 +92,81 @@ def test_workspace_rejects_a_mismatched_note_version():
 def test_workspace_is_destroyed_per_task():
     ws = Workspace("d1", RAW, library().read("vte_past"), budget())
     ws.read_note()
+    ws.confirm_sent(["L0001", "L0003"], truncated=False)
     trace = ws.close()
     assert trace["coverage"]["complete"] is True
+    assert trace["spans"]["included"] == ["L0001", "L0003"]
     for call in (ws.read_definition, ws.read_note, lambda: ws.search_note("dvt")):
         with pytest.raises(DataError, match="已销毁"):
             call()
 
 
-def test_searching_is_not_reading():
-    """§2.3:搜索过全文不等于 Agent 读过全文。"""
+ABSENCE = {"label": "NEG", "basis": "NO_MENTION", "evidence": []}
+
+
+def test_three_span_kinds_are_tracked_separately():
+    """§03.3:retrieved 搜到、included 展示过、verified 确认已发且未截断。"""
     with Workspace("d1", RAW, library().read("vte_past"), budget()) as ws:
         ws.search_note("dvt")
-        assert ws.submit({"label": "NEG", "basis": "NO_MENTION",
-                          "evidence": []})["error_code"] == "PARTIAL_ABSENCE"
+        assert ws.spans() == {"retrieved": ["L0001", "L0003"],
+                              "included": [], "verified": []}
         ws.read_note()
-        assert ws.submit({"label": "NEG", "basis": "NO_MENTION",
-                          "evidence": []})["outcome"] == "NEG"
+        assert ws.spans()["included"] == ["L0001", "L0003"]
+        assert ws.spans()["verified"] == []
+
+
+def test_searching_and_reading_are_both_short_of_verified():
+    """搜索不是阅读,展示也不是「确认发给模型且未截断」—— 三道门依次过。"""
+    with Workspace("d1", RAW, library().read("vte_past"), budget()) as ws:
+        ws.search_note("dvt")
+        assert ws.submit(ABSENCE)["error_code"] == "PARTIAL_ABSENCE"
+        ws.read_note()
+        assert ws.submit(ABSENCE)["error_code"] == "PARTIAL_ABSENCE"
+        # 截断状态未知时不得计 verified
+        ws.confirm_sent(["L0001", "L0003"], truncated=None)
+        assert ws.submit(ABSENCE)["error_code"] == "PARTIAL_ABSENCE"
+        ws.confirm_sent(["L0001", "L0003"], truncated=False)
+        assert ws.coverage()["complete"] is True
+        assert ws.submit(ABSENCE)["outcome"] == "NEG"
+
+
+def test_review_branch_is_read_only_and_one_level_deep():
+    """§03.2、§05.3:子分支只读 S1–S4,无提交权,默认一层。"""
+    with Workspace("d1", RAW, library().read("vte_past"), budget()) as ws:
+        ws.read_note()
+        ws.record_evidence("L0001", "History of DVT.", "support")
+        branch = ws.review("Is the DVT historical?", ["E0001"])
+        assert branch.depth == 1
+        assert branch.read_definition()["phenotype"] == "vte_past"
+        for forbidden in ("submit", "review", "accept_review"):
+            with pytest.raises(DataError, match="子任务无提交权"):
+                getattr(branch, forbidden)
+        opinion = branch.return_review("SUPPORT",
+                                       [{"unit": "L0001",
+                                         "quote": "History of DVT."}])
+        assert opinion["finding"] == "SUPPORT"
+        record = ws.accept_review(opinion["finding"], opinion["evidence"])
+        assert record["evidence_ids"] == ["E0002"]
+        with pytest.raises(DataError, match="已返回"):
+            branch.return_review("SUPPORT")
 
 
 def test_evidence_keeps_both_sides_and_does_not_adjudicate():
     """S5:同一事件的支持与反证都保留,工具不自动裁决。"""
     with Workspace("d1", RAW, library().read("vte_past"), budget()) as ws:
         ws.read_note()
-        support = ws.record_evidence("L0001", "History of DVT.", "SUPPORT")
-        against = ws.record_evidence("L0003", "No acute DVT.", "EXCLUDE")
+        support = ws.record_evidence("L0001", "History of DVT.", "support")
+        against = ws.record_evidence("L0003", "No acute DVT.", "exclude")
         assert support["role"] != against["role"]
         assert len(ws.close()["evidence"]) == 2
 
 
 @pytest.mark.parametrize("call, match", [
     (lambda ws: ws.read_note(["L0002"]), "单元不存在"),
-    (lambda ws: ws.record_evidence("L0009", "x", "SUPPORT"), "证据单元不存在"),
-    (lambda ws: ws.record_evidence("L0001", "history of dvt.", "SUPPORT"),
+    (lambda ws: ws.record_evidence("L0009", "x", "support"), "证据单元不存在"),
+    (lambda ws: ws.record_evidence("L0001", "history of dvt.", "support"),
      "逐字匹配"),
-    (lambda ws: ws.record_evidence("L0003", "No acute DVT.", "SUPPORT"),
+    (lambda ws: ws.record_evidence("L0003", "No acute DVT.", "support"),
      "尚未展示过"),
 ])
 def test_workspace_boundaries_raise(call, match):

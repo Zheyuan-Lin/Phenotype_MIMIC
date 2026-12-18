@@ -9,6 +9,7 @@
 """
 
 import hashlib
+import json
 
 from ..contract import PHENOTYPES, fail
 from .validate import NO_MENTION_POLICIES
@@ -18,12 +19,22 @@ CARD_FIELDS = ("phenotype", "definition_text", "inclusion", "exclusion",
                "time_window", "no_mention", "source", "revision")
 
 
-def card_digest(card):
-    """按字段内容算卡的指纹。字段顺序固定,所以同一张卡在任何机器上同一个值。
+#: 摘要算法版本(§03.1)。旧的分隔符版**已停用**,不混验 —— 同一张卡在两种算法
+#: 下得到不同的值,混用会让"摘要对得上"失去意义。
+HASH_SCHEME = "json-utf8-sorted-compact-v1"
 
-    字段全是字符串,所以序列化不需要规则 —— 这正是只收字符串的理由之一。
+
+def card_digest(card, scheme=HASH_SCHEME):
+    """除 sha256 外八字段的规范 JSON 摘要。
+
+    §03.1:UTF-8、键名排序、无额外空白、保留 Unicode。字段全是字符串,所以
+    序列化没有歧义 —— 这正是只收字符串的理由之一。
     """
-    payload = "\x1f".join(f"{f}\x1e{card[f]}" for f in CARD_FIELDS)
+    if scheme != HASH_SCHEME:
+        fail(f"摘要算法 {scheme!r} 已停用,当前只认 {HASH_SCHEME!r} —— 不混验")
+    payload = json.dumps({f: card[f] for f in CARD_FIELDS},
+                         sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -32,7 +43,7 @@ def make_card(**fields):
     missing = [f for f in CARD_FIELDS if f not in fields]
     if missing:
         fail(f"定义卡缺字段 {missing}")
-    extra = sorted(set(fields) - set(CARD_FIELDS) - {"sha256"})
+    extra = sorted(set(fields) - set(CARD_FIELDS) - {"sha256", "hash_scheme"})
     if extra:
         fail(f"定义卡含未知字段 {extra}")
     if fields["phenotype"] not in PHENOTYPES:
@@ -51,12 +62,13 @@ def make_card(**fields):
     for field in ("definition_text", "source", "revision"):
         if not fields[field].strip():
             fail(f"定义卡的 {field} 不能为空")
+    scheme = fields.get("hash_scheme", HASH_SCHEME)
     card = {f: fields[f] for f in CARD_FIELDS}
-    digest = card_digest(card)
+    digest = card_digest(card, scheme)
     if "sha256" in fields and fields["sha256"] != digest:
         fail(f"定义卡 {card['phenotype']} 的哈希不符:声明 {fields['sha256']!r},"
              f"实算 {digest!r} —— 停止该配置")
-    return {**card, "sha256": digest}
+    return {**card, "sha256": digest, "hash_scheme": scheme}
 
 
 class Library:
@@ -79,7 +91,7 @@ class Library:
         if phenotype not in self._cards:
             fail(f"定义库里没有 {phenotype!r}")
         card = dict(self._cards[phenotype])
-        if card_digest(card) != card["sha256"]:
+        if card_digest(card, card.get("hash_scheme", HASH_SCHEME)) != card["sha256"]:
             fail(f"定义卡 {phenotype} 的摘要与内容不符 —— 停止该配置")
         return card
 

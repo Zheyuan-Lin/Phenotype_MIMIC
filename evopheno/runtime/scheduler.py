@@ -23,7 +23,8 @@ import hashlib
 import threading
 
 from ..contract import FINAL_STATES, TERMINAL_REASONS, fail
-from .workspace import Budget, Workspace
+from .budget import Budget
+from .workspace import Workspace
 
 PENDING, RUNNING = "PENDING", "RUNNING"
 

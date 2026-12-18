@@ -21,6 +21,16 @@ if FIXTURE is None:
                 allow_module_level=True)
 
 DATA = json.loads(FIXTURE.read_text())
+# 夹具自述 visible_ids「模拟实际视图」,所以在夹具侧 verified == visible。
+# 这是**测试适配器补入的缺省字段**(§09 A02),生产侧 verified 只能由网关回填。
+def _checked(case, **over):
+    args = {"proposal": case["mock_output"], "raw": case["raw_note"],
+            "visible_ids": case["visible_ids"], "no_mention": NO_MENTION,
+            "verified_ids": case["visible_ids"]}
+    args.update(over)
+    return validate(args["proposal"], args["raw"], args["visible_ids"],
+                    args["no_mention"], verified_ids=args["verified_ids"])
+
 CASES = {c["case"]: c for c in DATA["cases"]}
 TRACES = {t["name"]: t for t in DATA["traces"]}
 NO_MENTION = DATA["definition_stub"]["no_mention"]
@@ -104,8 +114,7 @@ def test_text_boundaries_raise(call, match):
 @pytest.mark.parametrize("name", list(CASES))
 def test_validation_matches_fixture(name):
     case = CASES[name]
-    state, code, _ = validate(case["mock_output"], case["raw_note"],
-                              case["visible_ids"], NO_MENTION)
+    state, code, _ = _checked(case)
     assert state == case["expected_final"]
     assert (code or "OK") == case["reason"]
 
@@ -113,8 +122,7 @@ def test_validation_matches_fixture(name):
 def test_valid_quote_with_wrong_semantics_stays_positive():
     """证据存在与结论正确分开报告 —— 校验器禁止看正确答案。"""
     case = CASES["valid_quote_wrong_semantics"]
-    state, code, spans = validate(case["mock_output"], case["raw_note"],
-                                 case["visible_ids"], NO_MENTION)
+    state, code, spans = _checked(case)
     assert (state, code) == ("POS", None)
     assert spans == [("L0001", 0, 7)]          # "No DVT." 逐字唯一定位
 
@@ -125,20 +133,24 @@ def test_visibility_is_checked_before_the_quote():
     次序反了会报 BAD_QUOTE,让人以为模型抄错了字。
     """
     case = CASES["hidden_unit"]
-    assert validate(case["mock_output"], case["raw_note"], ["L0001"],
-                    NO_MENTION)[1] == "OUT_OF_VIEW"
-    assert validate(case["mock_output"], case["raw_note"], ["L0001", "L0002"],
-                    NO_MENTION)[0] == "POS"
+    assert _checked(case, visible_ids=["L0001"])[1] == "OUT_OF_VIEW"
+    assert _checked(case, visible_ids=["L0001", "L0002"],
+                    verified_ids=["L0001", "L0002"])[0] == "POS"
 
 
 def test_no_mention_policy_is_enforced():
     case = CASES["full_absence"]
-    assert validate(case["mock_output"], case["raw_note"], case["visible_ids"],
-                    "NEG")[0] == "NEG"
-    assert validate(case["mock_output"], case["raw_note"], case["visible_ids"],
-                    "UNKNOWN")[1] == "POLICY"
+    assert _checked(case, no_mention="NEG")[0] == "NEG"
+    assert _checked(case, no_mention="UNKNOWN")[1] == "POLICY"
     with pytest.raises(DataError, match="未提及政策非法"):
-        validate(case["mock_output"], case["raw_note"], case["visible_ids"], "NO")
+        _checked(case, no_mention="NO")
+
+
+def test_no_mention_needs_verified_not_merely_visible():
+    """§03.3:展示过不等于确认发给模型且未截断。覆盖未知时一律 PARTIAL_ABSENCE。"""
+    case = CASES["full_absence"]
+    assert _checked(case, verified_ids=None)[1] == "PARTIAL_ABSENCE"
+    assert _checked(case, verified_ids=[])[1] == "PARTIAL_ABSENCE"
 
 
 def test_conflict_needs_two_distinct_locations():
@@ -146,8 +158,8 @@ def test_conflict_needs_two_distinct_locations():
     twice = {"label": "UNKNOWN", "basis": "CONFLICT",
              "evidence": [{"unit": "L0001", "quote": "DVT listed."},
                           {"unit": "L0001", "quote": "DVT listed."}]}
-    assert validate(twice, raw, ["L0001", "L0002"], NO_MENTION)[1] == \
-        "MISSING_EVIDENCE"
+    assert validate(twice, raw, ["L0001", "L0002"], NO_MENTION,
+                    verified_ids=["L0001", "L0002"])[1] == "MISSING_EVIDENCE"
 
 
 @pytest.mark.parametrize("proposal", [
@@ -159,7 +171,8 @@ def test_conflict_needs_two_distinct_locations():
      "evidence": [{"unit": "L0001", "quote": ""}]},
 ])
 def test_schema_rejects_malformed_proposals(proposal):
-    assert validate(proposal, "Stable.", ["L0001"], NO_MENTION)[1] == "SCHEMA"
+    assert validate(proposal, "Stable.", ["L0001"], NO_MENTION,
+                    verified_ids=["L0001"])[1] == "SCHEMA"
 
 
 def test_submit_returns_repairable_errors_to_the_agent():
@@ -170,15 +183,16 @@ def test_submit_returns_repairable_errors_to_the_agent():
     """
     case = CASES["wrong_line"]
     args = (case["mock_output"], case["raw_note"], case["visible_ids"], NO_MENTION)
-    assert submit(*args, repairable=True) == {
+    assert submit(*args, repairable=True, verified_ids=case["visible_ids"]) == {
         "final_state": None, "outcome": "BAD_QUOTE", "error_code": "BAD_QUOTE",
         "evidence": [], "terminal": False}
-    last = submit(*args, repairable=False)
+    last = submit(*args, repairable=False, verified_ids=case["visible_ids"])
     assert last["terminal"] is True
     assert (last["final_state"], last["error_code"]) == ("FAIL", "BAD_QUOTE")
-    assert submit(*(CASES["time_scope"]["mock_output"],
-                    CASES["time_scope"]["raw_note"],
-                    CASES["time_scope"]["visible_ids"], NO_MENTION))["terminal"] is True
+    good = CASES["time_scope"]
+    assert submit(good["mock_output"], good["raw_note"], good["visible_ids"],
+                  NO_MENTION,
+                  verified_ids=good["visible_ids"])["terminal"] is True
 
 
 # -------------------------------------------------------------- 事件记账
