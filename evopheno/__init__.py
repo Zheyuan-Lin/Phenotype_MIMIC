@@ -8,18 +8,26 @@
 """
 
 from .contract import CLASSES, DataError, FINAL_STATES, PHENOTYPES, classify, fail
+from .definitions import Library, make_card
 from .deferred import paired_bootstrap, verify_resources
 from .manifest import build, from_rows, predictions_from_rows
 from .paired import by_phenotype as paired_by_phenotype
 from .paired import check_margins, paired, transition
 from .reconcile import unify
+from .runtime import Scheduler, disabled_tasks, expected_tasks
 from .report import write_reports
+from .text import context, coverage, digest, search, units
+from .validate import submit, validate
+from .workspace import Budget, Workspace
 from .score import (check_identities, completeness, macro_f1, patient_support,
                     score, summarise, unestimable)
 
 __all__ = ["CLASSES", "DataError", "FINAL_STATES", "PHENOTYPES", "classify",
            "fail", "build", "from_rows", "predictions_from_rows",
-           "paired_bootstrap", "verify_resources",
+           "paired_bootstrap", "verify_resources", "Library", "make_card",
+           "Scheduler", "expected_tasks", "disabled_tasks",
+           "Budget", "Workspace", "units", "search", "context", "coverage",
+           "digest", "validate", "submit",
            "check_margins", "paired", "transition", "unify", "write_reports",
            "paired_by_phenotype", "check_identities", "completeness", "macro_f1",
            "patient_support", "score", "summarise", "unestimable", "evaluate"]
