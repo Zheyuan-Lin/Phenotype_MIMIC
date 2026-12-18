@@ -2,12 +2,15 @@
 
 **只校验结构、出处和权限,禁止查看正确答案。** 引文有效与结论正确是两件事:
 `valid_quote_wrong_semantics` 那条引文能逐字定位、在视野内、唯一,所以终态是 POS,
-哪怕语义上明显说反了。证据存在与结论正确分开报告 —— 不能用引文通过率宣称语义
-正确,也不能让另一个模型替代人工金标。
+哪怕语义上明显说反了。不能用引文通过率宣称语义正确。
 
 校验次序固定(§2.4),先结构后出处最后政策。次序不是风格问题:`hidden_unit` 的
 引文在 L0002 里逐字存在,但 L0002 不在视野内,所以必须先报 OUT_OF_VIEW 而不是
 BAD_QUOTE —— 报后者会让人以为是模型抄错了字。
+
+**尝试结果与终态分列**(审查 2026-12-18)。还有修正机会时 `final_state` 是 None,
+只给错误码;没有机会了才写 FAIL,并把错误码留在 `error_code` 里。原先把错误码
+直接当成终态返回,调度器和账本都不认,于是最后一次坏引文出不了表。
 """
 
 from ..contract import fail
@@ -22,7 +25,14 @@ BASIS_RULES = {
     ("UNKNOWN", "INSUFFICIENT"): 0,
 }
 
-#: `no_mention` 政策的合法取值(§2.1)。待核对时可跑合成测试,禁止作为正式评测。
+#: 证据列表必须为空的 basis —— 「未提及」却给得出引文是自相矛盾。
+EMPTY_EVIDENCE_BASES = ("NO_MENTION",)
+
+#: 提案允许的顶层字段。多出来的一律 SCHEMA:多余字段可能是越权字段。
+PROPOSAL_FIELDS = {"label", "basis", "evidence"}
+
+#: `no_mention` 政策的合法取值(§2.1)。`PENDING` 只能跑合成测试,
+#: 不得作为正式评测 —— 由 definitions/scheduler 把关,这里只认它是个合法取值。
 NO_MENTION_POLICIES = ("NEG", "UNKNOWN", "PENDING")
 
 
@@ -40,33 +50,47 @@ def _locate(unit, quote, raw):
         at = found + 1          # 重叠也算 —— 唯一性要看全部出现位置
 
 
+def _schema_error(proposal):
+    """结构检查。**先验类型再取值** —— label 是列表时原先会抛 TypeError,
+    让一条畸形的模型 JSON 把整批跑崩,而它本该是可修复的 SCHEMA。"""
+    if not isinstance(proposal, dict):
+        return True
+    if set(proposal) != PROPOSAL_FIELDS:
+        return True
+    label, basis = proposal["label"], proposal["basis"]
+    if not isinstance(label, str) or not isinstance(basis, str):
+        return True
+    if (label, basis) not in BASIS_RULES:
+        return True
+    evidence = proposal["evidence"]
+    if not isinstance(evidence, list):
+        return True
+    for item in evidence:
+        if not isinstance(item, dict) or set(item) != {"unit", "quote"}:
+            return True
+        if not isinstance(item["unit"], str) or not isinstance(item["quote"], str):
+            return True
+        if not item["quote"].strip():      # 纯空白引文能匹配上任何空白,不算定位
+            return True
+    if basis in EMPTY_EVIDENCE_BASES and evidence:
+        return True
+    return False
+
+
 def validate(proposal, raw, visible_ids, no_mention="NEG"):
     """返回 `(final_state, error_code, evidence_spans)`。
 
     `final_state` 是 POS / NEG / UNKNOWN,或结构不合格时的 FAIL。
     `error_code` 通过时为 None,否则是 §2.4 的七个合同错误码之一。
-
-    Args:
-        proposal: 模型提案,含 `label`、`basis`、`evidence`。
-        raw: 原文,唯一坐标系。
-        visible_ids: 本任务**实际可见**的单元。证据必须落在其中。
-        no_mention: 定义卡的未提及规则。
     """
     if no_mention not in NO_MENTION_POLICIES:
         fail(f"未提及政策非法:{no_mention!r},只允许 {list(NO_MENTION_POLICIES)}")
 
     # ---- 1. JSON、字段、标签与 basis 组合 ----
-    if not isinstance(proposal, dict):
+    if _schema_error(proposal):
         return "FAIL", "SCHEMA", []
-    label, basis = proposal.get("label"), proposal.get("basis")
-    evidence = proposal.get("evidence")
-    if (label, basis) not in BASIS_RULES or not isinstance(evidence, list):
-        return "FAIL", "SCHEMA", []
-    for item in evidence:
-        if not isinstance(item, dict) or set(item) != {"unit", "quote"}:
-            return "FAIL", "SCHEMA", []
-        if not isinstance(item["quote"], str) or not item["quote"]:
-            return "FAIL", "SCHEMA", []
+    label, basis = proposal["label"], proposal["basis"]
+    evidence = proposal["evidence"]
 
     # ---- 2. 最低证据数 ----
     if len(evidence) < BASIS_RULES[label, basis]:
@@ -74,7 +98,7 @@ def validate(proposal, raw, visible_ids, no_mention="NEG"):
 
     # ---- 3. 可见性 ----
     by_id = {u["id"]: u for u in units(raw)}
-    visible = [i for i in visible_ids if i in by_id]
+    visible = {i for i in visible_ids if i in by_id}     # 集合:重复 id 不算多读
     if any(item["unit"] not in visible for item in evidence):
         return "FAIL", "OUT_OF_VIEW", []
 
@@ -90,30 +114,39 @@ def validate(proposal, raw, visible_ids, no_mention="NEG"):
         spans.append((item["unit"], *found[0]))
 
     # CONFLICT 要「两处**不同**的可定位证据」—— 同一处写两遍不算两处
-    if basis == "CONFLICT" and len({s for s in spans}) < 2:
+    if basis == "CONFLICT" and len(set(spans)) < 2:
         return "FAIL", "MISSING_EVIDENCE", []
 
     # ---- 6. 未提及政策;7. 覆盖 ----
     if basis == "NO_MENTION":
         if no_mention != label:
             return "FAIL", "POLICY", []
-        # 「已读完整原文」是 NO_MENTION 的前提。只读了一部分就报缺失,
-        # 与"读完了确实没有"是两回事,所以单列 PARTIAL_ABSENCE 而不是算阴性。
-        if len(visible) != len(by_id):
+        # 「已读完整原文」是 NO_MENTION 的前提,按**精确集合**比 —— 原先比的是
+        # 计数,于是把同一个 id 传两遍就能冒充读全了(审查 2026-12-18)。
+        if visible != set(by_id):
             return "FAIL", "PARTIAL_ABSENCE", []
 
     return label, None, spans
 
 
 def submit(proposal, raw, visible_ids, no_mention="NEG", repairable=True):
-    """S7 的提交闸门。
+    """S7 的提交闸门。返回尝试结果,**不自己写终态**。
 
-    合同错误在还有修正机会时**返回给 Agent**(§2.4),没有机会了才落 FAIL。
-    失败的中间提案只是事件,只有终止时才写 FAIL。
+    | 情况 | final_state | error_code | 终态行数 |
+    |---|---|---|---|
+    | 首次不合格,尚可修复 | None | 对应错误码 | 0 |
+    | 合格 | POS / NEG / UNKNOWN | None | 1 |
+    | 最后一次仍不合格 | FAIL | 对应错误码 | 1 |
+
+    `outcome` 是「这一步该报什么」:还能修时报错误码,终结时报终态。可信执行器
+    据 `terminal` 决定是否调 `Scheduler.commit`。
     """
     state, code, spans = validate(proposal, raw, visible_ids, no_mention)
     if code is None:
-        return {"outcome": state, "error_code": None, "evidence": spans,
-                "terminal": True}
-    return {"outcome": code, "error_code": code, "evidence": [],
-            "terminal": not repairable}
+        return {"final_state": state, "outcome": state, "error_code": None,
+                "evidence": spans, "terminal": True}
+    if repairable:
+        return {"final_state": None, "outcome": code, "error_code": code,
+                "evidence": [], "terminal": False}
+    return {"final_state": "FAIL", "outcome": "FAIL", "error_code": code,
+            "evidence": [], "terminal": True}

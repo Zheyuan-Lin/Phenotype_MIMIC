@@ -125,9 +125,12 @@ def test_evidence_keeps_both_sides_and_does_not_adjudicate():
     (lambda ws: ws.record_evidence("L0009", "x", "SUPPORT"), "证据单元不存在"),
     (lambda ws: ws.record_evidence("L0001", "history of dvt.", "SUPPORT"),
      "逐字匹配"),
+    (lambda ws: ws.record_evidence("L0003", "No acute DVT.", "SUPPORT"),
+     "尚未展示过"),
 ])
 def test_workspace_boundaries_raise(call, match):
     with Workspace("d1", RAW, library().read("vte_past"), budget()) as ws:
+        ws.read_note(["L0001"])        # 只展示第一单元,第三单元仍在视野外
         with pytest.raises(DataError, match=match):
             call(ws)
 
@@ -175,25 +178,66 @@ def test_lifecycle_runs_pending_to_terminal():
                                 "final_state": "POS"}]
 
 
+def _validated(s, key, label="NEG"):
+    """走一遍工作区并通过校验,这样 commit 才有回执可认。"""
+    lease = s.claim(key)
+    with s.workspace(lease, RAW, budget()) as ws:
+        ws.read_note()
+        proposal = ({"label": "POS", "basis": "SUPPORT",
+                     "evidence": [{"unit": "L0001", "quote": "History of DVT."}]}
+                    if label == "POS" else
+                    {"label": "NEG", "basis": "EXCLUDE",
+                     "evidence": [{"unit": "L0003", "quote": "No acute DVT."}]})
+        ws.submit(proposal)
+    return lease
+
+
 def test_commit_is_idempotent_and_conflicts_hard_fail():
     s = Scheduler(manifest(), library(), "r-base")
     key = ("d1", "vte_past")
-    s.claim(key)
+    _validated(s, key, "NEG")
     s.commit(key, "NEG")
     assert s.commit(key, "NEG") == "NEG"              # 幂等重放
-    with pytest.raises(DataError, match="不接受冲突提交"):
+    with pytest.raises(DataError, match="校验结果是"):
         s.commit(key, "POS")
     with pytest.raises(DataError, match="已有终态"):
         s.claim(key)                                   # 恢复时先查已提交结果
+
+
+def test_semantic_label_needs_a_validation_receipt():
+    """commit 不信任 outcome 字符串 —— 没有通过校验的提交就写不进去。"""
+    s = Scheduler(manifest(), library(), "r-base")
+    key = ("d1", "vte_past")
+    s.claim(key)
+    with pytest.raises(DataError, match="没有通过校验的提交"):
+        s.commit(key, "POS")
+    with pytest.raises(DataError, match="尚未领取"):
+        Scheduler(manifest(), library(), "r-base").commit(key, "POS")
 
 
 def test_fail_must_carry_a_technical_reason():
     s = Scheduler(manifest(), library(), "r-base")
     key = ("d1", "vte_past")
     s.claim(key)
-    with pytest.raises(DataError, match="必须带技术原因码"):
+    with pytest.raises(DataError, match="FAIL 必须带原因码"):
         s.commit(key, "FAIL")
     assert s.commit(key, "FAIL", reason="BUDGET") == "FAIL"
+
+
+def test_a_final_contract_error_can_reach_the_table():
+    """最后一次仍是坏引文 —— 必须能出表,不许改记成 TIMEOUT 或删行。"""
+    s = Scheduler(manifest(), library(), "r-base")
+    key = ("d1", "vte_past")
+    lease = s.claim(key)
+    with s.workspace(lease, RAW, budget()) as ws:
+        ws.read_note()
+        last = ws.submit({"label": "POS", "basis": "SUPPORT",
+                          "evidence": [{"unit": "L0001", "quote": "not present"}]},
+                         repairable=False)
+    assert (last["final_state"], last["error_code"]) == ("FAIL", "BAD_QUOTE")
+    assert s.commit(key, last["final_state"], reason=last["error_code"]) == "FAIL"
+    assert s.predictions()[0]["final_state"] == "FAIL"
+    assert s.audit_rows()[0]["stop_reason"] == "BAD_QUOTE"
 
 
 def test_predictions_refuse_to_fill_in_missing_rows():
@@ -201,7 +245,7 @@ def test_predictions_refuse_to_fill_in_missing_rows():
                            reference={("d1", "vte_past"): 1,
                                       ("d2", "vte_past"): 0}),
                   library(), "r-base")
-    s.claim(("d1", "vte_past"))
+    _validated(s, ("d1", "vte_past"), "POS")
     s.commit(("d1", "vte_past"), "POS")
     with pytest.raises(DataError, match="不能把缺行直接补成 FAIL"):
         s.predictions()
@@ -210,8 +254,8 @@ def test_predictions_refuse_to_fill_in_missing_rows():
 def test_scheduler_never_exposes_the_reference():
     """预测端不可见参考值及缺失掩码(§1.1)。"""
     s = Scheduler(manifest(), library(), "r-base")
-    s.claim(("d1", "vte_past"))
-    ws = s.workspace(("d1", "vte_past"), RAW, budget())
+    lease = s.claim(("d1", "vte_past"))
+    ws = s.workspace(lease, RAW, budget())
     leaked = [a for a in dir(ws) if "gold" in a or "reference" in a]
     assert leaked == []
     assert "gold" not in ws.read_definition()

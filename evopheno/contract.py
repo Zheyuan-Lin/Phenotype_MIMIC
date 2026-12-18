@@ -36,6 +36,12 @@ CONTRACT_ERRORS = ("SCHEMA", "MISSING_EVIDENCE", "OUT_OF_VIEW", "BAD_QUOTE",
 #: 技术类错误码 —— 与模型 Unknown 分开计数(§2.3)。
 TECHNICAL_ERRORS = ("TIMEOUT", "CONTEXT_LOSS", "BUDGET")
 
+#: 可以写进终态的全部原因。**调度器与账本共用这一个集合**(审查 2026-12-18)。
+#: 原先二者只认技术码,于是"最后一次仍是坏引文"根本出不了表 —— 既不能记成
+#: TIMEOUT(那是谎报),也不能记成 UNKNOWN(那是把工程失败说成临床不确定),
+#: 更不能删行。合同错误必须能作为终态原因存在,但**不占用 final_state**。
+TERMINAL_REASONS = CONTRACT_ERRORS + TECHNICAL_ERRORS
+
 #: 配对转移表的四个类别,行列同序(§3.3)。
 CLASSES = ("C", "E", "U", "X")
 

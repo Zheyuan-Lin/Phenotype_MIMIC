@@ -97,9 +97,14 @@ def context(raw, anchor, radius):
 
 
 def coverage(raw, shown_ids):
-    """已展示区间的并集占非空单元的比例 —— 搜索过全文不等于读过全文(§2.3)。"""
+    """已展示单元的并集 —— 搜索过全文不等于读过全文(§2.3)。
+
+    `complete` 按**精确集合**判,不按计数:原先比的是数量,于是把同一个 id 传两遍
+    就能冒充读全(审查 2026-12-18)。空文书没有非空单元,`complete` 也只能是 False ——
+    空白正文是数据配置错误,不是"读完了确实没有"。
+    """
     ids = [u["id"] for u in units(raw)]
     seen = {i for i in shown_ids if i in ids}
     return {"shown": len(seen), "units": len(ids),
-            "complete": len(seen) == len(ids),
+            "complete": bool(ids) and seen == set(ids),
             "unread": [i for i in ids if i not in seen]}

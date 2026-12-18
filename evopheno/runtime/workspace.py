@@ -11,8 +11,10 @@ S1–S7 全部挂在这里:S1 读定义、S2 读原文、S3 搜索、S4 回读�
 S7 校验提交。S6 复核由调用方决定是否发起,不是必经步骤。
 """
 
-from ..skills import text as _text
+import threading
+
 from ..contract import fail
+from ..skills import text as _text
 from ..skills.validate import submit as _submit
 
 #: 预算字段(§2.5)。子任务用同一任务的剩余额度,并行启动前先预留。
@@ -20,29 +22,51 @@ BUDGET_FIELDS = ("model_requests", "tool_steps", "child_depth")
 
 
 class Budget:
-    """所有分支**共享**的额度。不能靠委派绕开。"""
+    """所有分支**共享**的额度。不能靠委派绕开。
+
+    上限必须是有限非负整数,消费量必须是正整数 —— 负数消费会**返还**额度
+    (审查 2026-12-18 实测可用负数把用掉的加回来)。检查与写入在同一把锁里,
+    所以两个线程不会各自通过检查再双双写入。
+    """
 
     def __init__(self, **caps):
         unknown = sorted(set(caps) - set(BUDGET_FIELDS))
         if unknown:
             fail(f"预算含未知字段 {unknown}")
+        for field, cap in caps.items():
+            if isinstance(cap, bool) or not isinstance(cap, int) or cap < 0:
+                fail(f"{field} 的上限必须是有限非负整数,收到 {cap!r}")
         self.caps = {f: caps.get(f, 0) for f in BUDGET_FIELDS}
         self.used = dict.fromkeys(BUDGET_FIELDS, 0)
+        self._lock = threading.Lock()
 
     def spend(self, field, amount=1):
-        if self.used[field] + amount > self.caps[field]:
-            fail(f"{field} 预算耗尽({self.caps[field]})—— 资源耗尽不能自动选择"
-                 "任意草稿,也不能伪装成临床不确定")
-        self.used[field] += amount
+        """原子地占用额度。检查与写入不可分开 —— 分开就有交错窗口。"""
+        if field not in BUDGET_FIELDS:
+            fail(f"预算字段未知:{field!r}")
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:
+            fail(f"消费量必须是正整数,收到 {amount!r} —— 负数会返还额度")
+        with self._lock:
+            if self.used[field] + amount > self.caps[field]:
+                fail(f"{field} 预算耗尽({self.caps[field]})—— 资源耗尽不能自动选择"
+                     "任意草稿,也不能伪装成临床不确定")
+            self.used[field] += amount
 
     def remaining(self):
-        return {f: self.caps[f] - self.used[f] for f in BUDGET_FIELDS}
+        with self._lock:
+            return {f: self.caps[f] - self.used[f] for f in BUDGET_FIELDS}
 
 
 class Workspace:
     """一份小结 × 一个表型 = 一个任务(§1.2 `task_key = (doc_key, phenotype)`)。"""
 
-    def __init__(self, doc_key, raw, card, budget, note_sha256=None):
+    def __init__(self, doc_key, raw, card, budget, note_sha256=None,
+                 on_submit=None):
+        # 空白正文是数据配置错误,**阻断批次** —— 原先空文书会被判 complete,
+        # 于是 NO_MENTION 直接拿到 NEG(审查 2026-12-18)。
+        if not isinstance(raw, str) or not raw.strip():
+            fail(f"{doc_key} 的正文为空或全空白 —— 缺正文不能当作缺省阴性,"
+                 "数据配置错误应阻断批次")
         if note_sha256 is not None and _text.digest(raw) != note_sha256:
             fail(f"{doc_key} 的原文哈希与清单不符 —— 正文缺失或错版都阻断批次")
         self.doc_key = doc_key
@@ -53,6 +77,10 @@ class Workspace:
         self._units = {u["id"]: u for u in _text.units(raw)}
         self._shown = []                 # 实际展示过的单元,按原序去重
         self._evidence = []
+        self._last = None
+        # 发它的调度器留下的回执口 —— S7 通过后把结果登记回去,这样 commit
+        # 不必信任一个 outcome 字符串(审查 2026-12-18)。
+        self._on_submit = on_submit
         self._open = True
 
     # ---------------------------------------------------------------- 内务
@@ -69,17 +97,26 @@ class Workspace:
         return list(unit_ids)
 
     def close(self):
-        """按任务销毁。返回这条任务的只读痕迹,供事件日志登记。"""
+        """按任务销毁,**释放引用**。返回这条任务的只读痕迹,供事件日志登记。
+
+        不承诺安全擦除 —— 解释器里别处可能还留着副本。这里只保证这个对象不再
+        持有正文,并且重复 close 不会再交出痕迹。
+        """
+        if not self._open:
+            fail(f"工作区 {self.doc_key}/{self.phenotype} 已销毁,痕迹只交一次")
         self._open = False
-        return {"doc_key": self.doc_key, "phenotype": self.phenotype,
-                "shown": list(self._shown), "evidence": list(self._evidence),
-                "coverage": _text.coverage(self._raw, self._shown)}
+        trace = {"doc_key": self.doc_key, "phenotype": self.phenotype,
+                 "shown": list(self._shown), "evidence": list(self._evidence),
+                 "coverage": _text.coverage(self._raw, self._shown)}
+        self._raw, self._units, self._evidence = None, {}, []
+        return trace
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_):
-        self.close()
+        if self._open:
+            self.close()
         return False
 
     # ------------------------------------------------------------ S1 – S5
@@ -132,6 +169,10 @@ class Workspace:
         self._live()
         if unit not in self._units:
             fail(f"证据单元不存在:{unit!r}")
+        # 位置与可见性都要在写入前验 —— 原先可以登记从未展示过的文本(审查
+        # 2026-12-18)。S7 自己会拒未展示行,但证据表不该先被写脏。
+        if unit not in self._shown:
+            fail(f"{unit} 尚未展示过,不能登记为证据 —— 先 read_note 或 read_context")
         if quote not in self._units[unit]["text"]:
             fail(f"原句不在 {unit} 内 —— 逐字匹配,含大小写")
         item = {"unit": unit, "quote": quote, "role": role,
@@ -144,5 +185,9 @@ class Workspace:
     def submit(self, proposal, repairable=True):
         """S7 —— 只验结构、出处与权限,**禁止调用评分器**。"""
         self._live()
-        return _submit(proposal, self._raw, self._shown,
-                       self._card["no_mention"], repairable=repairable)
+        result = _submit(proposal, self._raw, self._shown,
+                         self._card["no_mention"], repairable=repairable)
+        self._last = result
+        if self._on_submit is not None:
+            self._on_submit(result, list(self._shown))
+        return result

@@ -19,7 +19,10 @@ CARD_FIELDS = ("phenotype", "definition_text", "inclusion", "exclusion",
 
 
 def card_digest(card):
-    """按字段内容算卡的指纹。字段顺序固定,所以同一张卡在任何机器上同一个值。"""
+    """按字段内容算卡的指纹。字段顺序固定,所以同一张卡在任何机器上同一个值。
+
+    字段全是字符串,所以序列化不需要规则 —— 这正是只收字符串的理由之一。
+    """
     payload = "\x1f".join(f"{f}\x1e{card[f]}" for f in CARD_FIELDS)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -37,8 +40,16 @@ def make_card(**fields):
     if fields["no_mention"] not in NO_MENTION_POLICIES:
         fail(f"未提及规则非法:{fields['no_mention']!r},"
              f"只允许 {list(NO_MENTION_POLICIES)}")
+    # **只收字符串。** 原先用 str(fields[field]).strip() 判空,于是 None 变成
+    # "None" 而通过(审查 2026-12-18);而可变序列还会在浅拷贝出库后被 append 改掉,
+    # 摘要却不跟着变。收紧成字符串,这两类问题一起消失,序列化也不需要规则。
+    for field in CARD_FIELDS:
+        if not isinstance(fields[field], str):
+            fail(f"定义卡的 {field} 必须是字符串,收到 "
+                 f"{type(fields[field]).__name__} —— 可变序列出库后会被改,"
+                 "而摘要不会跟着变")
     for field in ("definition_text", "source", "revision"):
-        if not str(fields[field]).strip():
+        if not fields[field].strip():
             fail(f"定义卡的 {field} 不能为空")
     card = {f: fields[f] for f in CARD_FIELDS}
     digest = card_digest(card)
@@ -61,10 +72,25 @@ class Library:
             self._cards[made["phenotype"]] = made
 
     def read(self, phenotype):
-        """S1 `read_definition` —— 当前表型 → 只读定义卡及版本。"""
+        """S1 `read_definition` —— 当前表型 → 只读定义卡及版本。
+
+        序列字段是元组,所以拿到手也改不动;摘要每次重算并比对,改过就报错。
+        """
         if phenotype not in self._cards:
             fail(f"定义库里没有 {phenotype!r}")
-        return dict(self._cards[phenotype])          # 副本,调用方改不到库
+        card = dict(self._cards[phenotype])
+        if card_digest(card) != card["sha256"]:
+            fail(f"定义卡 {phenotype} 的摘要与内容不符 —— 停止该配置")
+        return card
+
+    def provisional(self):
+        """未定稿的表型 —— `no_mention` 还是 PENDING。
+
+        §2.1:待核对时可以跑合成测试,**禁止作为正式评测**。所以这些表型不能
+        进正式运行,由调度器按分区把关。
+        """
+        return sorted(p for p, c in self._cards.items()
+                      if c["no_mention"] == "PENDING")
 
     def revisions(self):
         """表型 → (revision, sha256)。写进 run_manifest 的定义版本。"""
