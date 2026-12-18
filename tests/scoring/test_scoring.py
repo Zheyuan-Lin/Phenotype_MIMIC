@@ -5,10 +5,11 @@
 """
 
 import json
-import pathlib
 import random
 
 import pytest
+
+import fixture_path
 
 from evopheno import (DataError, evaluate, from_rows, predictions_from_rows,
                       score, unify)
@@ -18,10 +19,7 @@ from evopheno import (DataError, evaluate, from_rows, predictions_from_rows,
 #: 要让这 22 项在 CI 上真正跑起来,需把这份**纯合成**的夹具
 #: (`"data": "synthetic_only"`)放进 tests/fixtures/ —— 那个目录是
 #: .gitignore 与 pre-commit 钩子都已白名单的位置。
-_ROOT = pathlib.Path(__file__).resolve().parents[1]
-FIXTURE = next((p for p in (_ROOT / "docs" / "EvoPheno_Scoring_Fixtures_v1.json",
-                            _ROOT / "tests" / "fixtures" /
-                            "EvoPheno_Scoring_Fixtures_v1.json") if p.is_file()), None)
+FIXTURE = fixture_path.find("EvoPheno_Scoring_Fixtures_v1.json")
 if FIXTURE is None:
     pytest.skip("找不到 EvoPheno_Scoring_Fixtures_v1.json(docs/ 已被 gitignore)",
                 allow_module_level=True)

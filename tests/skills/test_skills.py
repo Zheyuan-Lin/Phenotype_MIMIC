@@ -5,19 +5,17 @@
 """
 
 import json
-import pathlib
 
 import pytest
 
-from evopheno import DataError
-from evopheno.ledger import replay
-from evopheno.text import all_units, context, coverage, digest, search, units
-from evopheno.validate import submit, validate
+import fixture_path
 
-_ROOT = pathlib.Path(__file__).resolve().parents[1]
-FIXTURE = next((p for p in (_ROOT / "docs" / "EvoPheno_Skill_Fixtures_v1.json",
-                            _ROOT / "tests" / "fixtures" /
-                            "EvoPheno_Skill_Fixtures_v1.json") if p.is_file()), None)
+from evopheno import DataError
+from evopheno.runtime.ledger import replay
+from evopheno.skills.text import all_units, context, coverage, digest, search, units
+from evopheno.skills.validate import submit, validate
+
+FIXTURE = fixture_path.find("EvoPheno_Skill_Fixtures_v1.json")
 if FIXTURE is None:
     pytest.skip("找不到 EvoPheno_Skill_Fixtures_v1.json(docs/ 已被 gitignore)",
                 allow_module_level=True)

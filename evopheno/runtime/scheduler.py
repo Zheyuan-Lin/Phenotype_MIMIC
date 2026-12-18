@@ -11,7 +11,7 @@
 重放不重复计数,冲突提交硬失败。崩溃恢复先查已提交结果,未完成任务按原预算续跑。
 """
 
-from .contract import FINAL_STATES, fail
+from ..contract import FINAL_STATES, fail
 from .ledger import TECHNICAL_REASONS
 from .workspace import Workspace
 

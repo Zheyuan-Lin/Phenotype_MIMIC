@@ -7,7 +7,7 @@ A 是 N 中给出 POS 或 NEG 的数。K 用于工程完整性与成本,N 用于
 
 import collections
 
-from .contract import PHENOTYPES, fail, ratio, rows_digest   # noqa: F401  PHENOTYPES 供调用方用
+from ..contract import PHENOTYPES, fail, ratio, rows_digest   # noqa: F401  PHENOTYPES 供调用方用
 
 #: 八格的固定顺序。行是金标,列是终态(§3.2)。
 CELLS = ("tp", "fn", "u1", "x1", "fp", "tn", "u0", "x0")

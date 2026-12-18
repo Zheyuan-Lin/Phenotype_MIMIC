@@ -13,7 +13,7 @@
 
 import collections
 
-from .contract import FINAL_STATES, fail
+from ..contract import FINAL_STATES, fail
 
 #: 可记的事件类型。未知类型即报错 —— 悄悄跳过会让"没记上"伪装成"没发生"。
 EVENT_KINDS = ("model", "tool", "submit", "timeout", "blocked_by_cap",

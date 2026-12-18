@@ -11,9 +11,9 @@ S1–S7 全部挂在这里:S1 读定义、S2 读原文、S3 搜索、S4 回读�
 S7 校验提交。S6 复核由调用方决定是否发起,不是必经步骤。
 """
 
-from . import text as _text
-from .contract import fail
-from .validate import submit as _submit
+from ..skills import text as _text
+from ..contract import fail
+from ..skills.validate import submit as _submit
 
 #: 预算字段(§2.5)。子任务用同一任务的剩余额度,并行启动前先预留。
 BUDGET_FIELDS = ("model_requests", "tool_steps", "child_depth")

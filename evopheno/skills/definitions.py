@@ -10,7 +10,7 @@
 
 import hashlib
 
-from .contract import PHENOTYPES, fail
+from ..contract import PHENOTYPES, fail
 from .validate import NO_MENTION_POLICIES
 
 #: §2.1 定义卡的必填字段。`sha256` 由其余字段算出,不由作者填。

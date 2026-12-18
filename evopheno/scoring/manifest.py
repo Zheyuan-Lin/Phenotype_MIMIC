@@ -12,7 +12,7 @@
 参考由本清单从受控参考表统一关联,并绑定版本摘要 —— 只比较缺失总数发现不了错位。
 """
 
-from .contract import GOLD_VALUES, TASK_STATES, fail
+from ..contract import GOLD_VALUES, TASK_STATES, fail
 
 #: 清单必须声明的版本绑定。缺一不可 —— 报告要能回答"这个数是哪一批算的"。
 REQUIRED_META = ("dataset_version", "split", "reference_sha256",

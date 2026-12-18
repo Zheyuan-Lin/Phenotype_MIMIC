@@ -5,7 +5,7 @@
 覆盖、正确总数一起看,不能单独宣称净纠错。
 """
 
-from .contract import CLASSES, classify, ratio, rows_digest
+from ..contract import CLASSES, classify, ratio, rows_digest
 
 
 def transition(rows, baseline="baseline", candidate="candidate"):
@@ -106,7 +106,7 @@ def check_margins(rows, scores, result, baseline="baseline", candidate="candidat
     原先 `rows` 参数没被用上,边际相同但配对不同的表能蒙混过关(审查 2026-12-18)。
     现在先逐键重建再比对,跨批复用 scores/result 会在这里被抓住。
     """
-    from .contract import fail
+    from ..contract import fail
     digest = rows_digest(rows)
     for name, blob in (("scores", scores), ("result", result)):
         if blob.get("rows_digest") != digest:

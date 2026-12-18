@@ -8,7 +8,7 @@
 参考值由清单从受控参考表关联,预测行不携带 gold。
 """
 
-from .contract import FINAL_STATES, PENDING_STATES, fail
+from ..contract import FINAL_STATES, PENDING_STATES, fail
 
 PREDICTION_FIELDS = ("run_id", "split", "doc_key", "phenotype", "final_state")
 

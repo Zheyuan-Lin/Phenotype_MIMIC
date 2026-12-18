@@ -16,7 +16,7 @@ import os
 import shutil
 import tempfile
 
-from .contract import fail
+from ..contract import fail
 from .score import unestimable
 
 SPEC = "EvoPheno-v1.0"

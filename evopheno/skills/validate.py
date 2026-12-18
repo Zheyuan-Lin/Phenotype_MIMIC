@@ -10,7 +10,7 @@
 BAD_QUOTE —— 报后者会让人以为是模型抄错了字。
 """
 
-from .contract import fail
+from ..contract import fail
 from .text import units
 
 #: (label, basis) -> 最低可定位证据数。表外的组合一律 SCHEMA。

@@ -4,7 +4,7 @@
 返回一个看起来合理的数。两处约束现在就写下来,因为它们都容易在实现时踩错。
 """
 
-from .contract import rows_digest
+from ..contract import rows_digest
 
 
 def paired_bootstrap(rows, scope, *, draws=10000, seed=None):
