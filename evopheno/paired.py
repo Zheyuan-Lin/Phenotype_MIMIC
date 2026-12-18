@@ -5,7 +5,7 @@
 覆盖、正确总数一起看,不能单独宣称净纠错。
 """
 
-from .contract import CLASSES, classify, ratio
+from .contract import CLASSES, classify, ratio, rows_digest
 
 
 def transition(rows, baseline="baseline", candidate="candidate"):
@@ -22,6 +22,35 @@ def transition(rows, baseline="baseline", candidate="candidate"):
         c = classify(row[candidate], row["gold"])
         matrix[index[b]][index[c]] += 1
     return matrix
+
+
+def by_phenotype(rows, scope, baseline="baseline", candidate="candidate"):
+    """逐表型的转移表与配对量。
+
+    合并的转移表会把一个表型的纠正和另一个表型的改坏抵消掉,看起来没有变化。
+    逐表型默认是**探索性**的(§3.5 第 4 条),所以这里只出计数,不做推断。
+    """
+    out = {}
+    for phenotype in scope:
+        subset = [r for r in rows if r["phenotype"] == phenotype]
+        m = transition(subset, baseline, candidate)
+        i = {c: k for k, c in enumerate(CLASSES)}
+        at = lambda a, b: m[i[a]][i[b]]                              # noqa: E731
+        n = sum(sum(r) for r in m)
+        fixes, harms = at("E", "C"), at("C", "E")
+        net_all = (fixes + at("U", "C") + at("X", "C")
+                   - harms - at("C", "U") - at("C", "X"))
+        out[phenotype] = {
+            "transition": {"order": list(CLASSES),
+                           "rows_baseline_columns_candidate": m},
+            "n": n, "fixes": fixes, "harms": harms,
+            "net_binary": fixes - harms, "net_all": net_all,
+            "net_per_1000": ratio(1000 * net_all, n),
+            "error_to_abstain": at("E", "U") + at("E", "X"),
+            "abstain_to_error": at("U", "E") + at("X", "E"),
+            "correct_to_abstain": at("C", "U") + at("C", "X"),
+        }
+    return out
 
 
 def paired(rows, scores, baseline="baseline", candidate="candidate"):
@@ -45,6 +74,7 @@ def paired(rows, scores, baseline="baseline", candidate="candidate"):
     delta = None if macro_b is None or macro_c is None else 100 * (macro_c - macro_b)
 
     return {
+        "rows_digest": rows_digest(rows),
         "transition": {"order": list(CLASSES), "rows_baseline_columns_candidate": m},
         "paired": {
             "fixes": fixes,
@@ -60,8 +90,11 @@ def paired(rows, scores, baseline="baseline", candidate="candidate"):
             "error_to_abstain": at("E", "U") + at("E", "X"),
             "abstain_to_error": at("U", "E") + at("X", "E"),
             "correct_to_abstain": at("C", "U") + at("C", "X"),
-            # 只有净增为正才可以宣称净纠错 —— F1 升高本身不是证据(§3.3 拒答陷阱)。
-            "net_correction_claimable": net_all > 0,
+            # 两个改善标志分列:二元纠错只看 E↔C,全量净增把 U、X 的出入也算进来。
+            # 它们可以反号 —— 把一个错答改成弃权时 net_binary 升、net_all 降。
+            # 这两个是**事实陈述**,不是版本选择策略;门槛留给实验配置。
+            "binary_net_improved": fixes - harms > 0,
+            "overall_net_improved": net_all > 0,
         },
     }
 
@@ -74,9 +107,14 @@ def check_margins(rows, scores, result, baseline="baseline", candidate="candidat
     现在先逐键重建再比对,跨批复用 scores/result 会在这里被抓住。
     """
     from .contract import fail
+    digest = rows_digest(rows)
+    for name, blob in (("scores", scores), ("result", result)):
+        if blob.get("rows_digest") != digest:
+            fail(f"{name} 的 rows_digest 为 {blob.get('rows_digest')!r},本批 rows 是 "
+                 f"{digest!r} —— 它来自另一批数据。边际相同的不同配对光比边际抓不住。")
     m = result["transition"]["rows_baseline_columns_candidate"]
     if m != transition(rows, baseline, candidate):
-        fail("转移表与本批 rows 重建的结果不符 —— scores 或 result 可能来自另一批")
+        fail("转移表与本批 rows 重建的结果不符")
     for axis, run in ((0, baseline), (1, candidate)):
         marg = ([sum(r) for r in m] if axis == 0
                 else [sum(r[j] for r in m) for j in range(len(CLASSES))])

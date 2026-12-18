@@ -75,8 +75,12 @@ def scores_document(out, manifest):
         "pooled": pooled,
         "macro_f1": out["macro_f1"],
         "completeness": out.get("completeness"),
+        "paired_by_phenotype": out.get("paired_by_phenotype"),
+        "support": out.get("support"),
         "unestimable": {
-            "by_phenotype": {p: {run: unestimable(s) for run, s in runs.items()}
+            # `support` 是患者支持度,不是某个运行的指标 —— 跳过它。
+            "by_phenotype": {p: {run: unestimable(s) for run, s in runs.items()
+                                 if run != "support"}
                              for p, runs in out["by_phenotype"].items()},
             "pooled": {run: unestimable(s) for run, s in pooled.items()},
         },

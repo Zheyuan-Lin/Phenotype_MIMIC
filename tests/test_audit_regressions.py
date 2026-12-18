@@ -170,8 +170,32 @@ def test_check_margins_uses_the_rows_it_was_given():
     scores = score(rows, SCOPE)
     result = paired(rows, scores)
     other = [{**rows[0], "baseline": "NEG"}, {**rows[1], "candidate": "POS"}]
-    with pytest.raises(DataError, match="与本批 rows 重建的结果不符"):
+    with pytest.raises(DataError, match="来自另一批数据"):
         check_margins(other, scores, result)
+
+
+def test_identical_margins_from_a_different_batch_are_caught():
+    """审查的原例:两批数据边际完全相同,只有配对不同。
+
+    rows2 的真实配对是 0 纠正 0 改坏;other 的是 1 纠正 1 改坏。两批的 C/E/U/X
+    边际一模一样,所以光比边际过不了关 —— 要靠输入摘要。
+    """
+    from evopheno import check_margins, paired, transition
+    keys = [("d1", "A"), ("d2", "A")]
+    m = manifest(keys, reference={("d1", "A"): 1, ("d2", "A"): 1})
+    rows2 = unify([{**preds([keys[0]], "POS", "r-base")[0]},
+                   {**preds([keys[1]], "NEG", "r-base")[0]}],
+                  [{**preds([keys[0]], "POS", "r-cand")[0]},
+                   {**preds([keys[1]], "NEG", "r-cand")[0]}], m)
+    other = [{**rows2[0], "candidate": "NEG"}, {**rows2[1], "candidate": "POS"}]
+
+    margins = lambda rs, run: [sum(r) for r in transition(rs, run, run)]  # noqa: E731
+    assert margins(rows2, "baseline") == margins(other, "baseline")
+    assert margins(rows2, "candidate") == margins(other, "candidate")
+
+    scores = score(rows2, SCOPE)
+    with pytest.raises(DataError, match="来自另一批数据"):
+        check_margins(other, scores, paired(other, scores))
 
 
 def test_resource_change_is_whitelisted_and_finite(tmp_path):
@@ -225,7 +249,7 @@ def test_relocated_abstention_raises_f1_without_any_fix():
 
     p = out["paired"]
     assert (p["fixes"], p["harms"], p["net_all"]) == (0, 0, 0)
-    assert p["net_correction_claimable"] is False
+    assert p["overall_net_improved"] is False
     assert p["error_to_abstain"] == 1 and p["abstain_to_error"] == 1
 
 
@@ -263,3 +287,17 @@ def test_scattered_unknowns_are_distinguished_by_complete_note_rate():
     assert comp["candidate"]["complete_note_rate"] == 0.5
     assert comp["baseline"]["incomplete_patients"] == 1
     assert comp["candidate"]["incomplete_patients"] == 16
+
+
+# --------------------------------------------------- 暂缓项:接口在,实现不在
+
+def test_deferred_interfaces_refuse_rather_than_return_a_number():
+    """Bootstrap 与资源校验暂缓 —— 调用必须报错,不能悄悄返回看似合理的数。"""
+    from evopheno import paired_bootstrap, verify_resources
+    keys = [("d1", "A")]
+    m = manifest(keys)
+    rows = unify(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m)
+    with pytest.raises(NotImplementedError, match="只报告点估计"):
+        paired_bootstrap(rows, SCOPE)
+    with pytest.raises(NotImplementedError, match="不是核验过的事实"):
+        verify_resources([], m)

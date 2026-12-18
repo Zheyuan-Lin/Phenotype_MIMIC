@@ -12,6 +12,9 @@ from .contract import FINAL_STATES, PENDING_STATES, fail
 
 PREDICTION_FIELDS = ("run_id", "split", "doc_key", "phenotype", "final_state")
 
+#: 清单带了 note_sha256 时,预测必须多带这一个字段供逐条核验。
+VERSIONED_FIELDS = PREDICTION_FIELDS + ("note_sha256",)
+
 
 def _keyed(rows, manifest, run, run_id):
     """逐运行建 (doc_key, phenotype) -> 终态,并绑定运行号、分区与启用范围。"""
@@ -20,7 +23,9 @@ def _keyed(rows, manifest, run, run_id):
         missing = [f for f in PREDICTION_FIELDS if f not in row]
         if missing:
             fail(f"{run} 行缺字段 {missing}")
-        stray = sorted(set(row) - set(PREDICTION_FIELDS))
+        notes = manifest["note_sha256"]
+        allowed = VERSIONED_FIELDS if notes is not None else PREDICTION_FIELDS
+        stray = sorted(set(row) - set(allowed))
         if stray:
             # gold 与 patient_key 要单独说清楚:它们不是"多余字段",是越权。
             why = {"gold": "参考只能由受控参考表关联 —— 预测自带参考等于让被评者提供答案",
@@ -45,6 +50,11 @@ def _keyed(rows, manifest, run, run_id):
         if row["final_state"] not in FINAL_STATES:
             fail(f"{run} 的 {key[0]}/{key[1]} 终态非法:{row['final_state']!r},"
                  f"只允许 {list(FINAL_STATES)}")
+        if notes is not None:
+            if "note_sha256" not in row:
+                fail(f"{run} 的 {key[0]}/{key[1]} 缺 note_sha256,清单要求核验原文版本")
+            if row["note_sha256"] != notes[key[0]]:
+                fail(f"{run} 的 {key[0]} 原文哈希与清单不符 —— 两个运行读的不是同一版正文")
         out[key] = row["final_state"]
 
     expected = manifest["keys"]

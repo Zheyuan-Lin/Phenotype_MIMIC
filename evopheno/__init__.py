@@ -8,18 +8,21 @@
 """
 
 from .contract import CLASSES, DataError, FINAL_STATES, PHENOTYPES, classify, fail
+from .deferred import paired_bootstrap, verify_resources
 from .manifest import build, from_rows, predictions_from_rows
+from .paired import by_phenotype as paired_by_phenotype
 from .paired import check_margins, paired, transition
 from .reconcile import unify
 from .report import write_reports
-from .score import (check_identities, completeness, macro_f1, score, summarise,
-                    unestimable)
+from .score import (check_identities, completeness, macro_f1, patient_support,
+                    score, summarise, unestimable)
 
 __all__ = ["CLASSES", "DataError", "FINAL_STATES", "PHENOTYPES", "classify",
            "fail", "build", "from_rows", "predictions_from_rows",
+           "paired_bootstrap", "verify_resources",
            "check_margins", "paired", "transition", "unify", "write_reports",
-           "check_identities", "completeness", "macro_f1", "score", "summarise",
-           "unestimable", "evaluate"]
+           "paired_by_phenotype", "check_identities", "completeness", "macro_f1",
+           "patient_support", "score", "summarise", "unestimable", "evaluate"]
 
 
 def evaluate(baseline, candidate, manifest):
@@ -29,5 +32,6 @@ def evaluate(baseline, candidate, manifest):
     result = paired(rows, scores)
     check_margins(rows, scores, result)
     return {**scores, **result,
+            "paired_by_phenotype": paired_by_phenotype(rows, manifest["scope"]),
             "completeness": {run: completeness(rows, manifest, run)
                              for run in ("baseline", "candidate")}}

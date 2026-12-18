@@ -27,7 +27,7 @@ def _identifier(value, what):
     return value
 
 
-def build(*, scope, tasks, patient_of, reference, meta):
+def build(*, scope, tasks, patient_of, reference, meta, note_sha256=None):
     """校验并冻结一份任务清单。
 
     Args:
@@ -37,6 +37,9 @@ def build(*, scope, tasks, patient_of, reference, meta):
         reference: (doc_key, phenotype) -> 0 | 1 | None。**对 S 必须完整覆盖**,
             显式 None(MISSING)合法,缺行硬失败 —— 缺行与显式缺失不是一回事。
         meta: REQUIRED_META 的全部字段。
+        note_sha256: doc_key -> 原文 SHA-256。给了就要求每条预测携带并逐条匹配 ——
+            上一版把 `note_sha256` 当多余字段拒掉,堵住了洞但无法**核验**版本。
+            数据来自 scripts/e01_dataset.py 产出的 raw/MANIFEST.csv。
     """
     scope = tuple(scope)
     if not scope:
@@ -82,13 +85,21 @@ def build(*, scope, tasks, patient_of, reference, meta):
             fail(f"{key[0]}/{key[1]} 的参考值非法:{value!r}")
         gold[key] = value
 
+    notes = None
+    if note_sha256 is not None:
+        notes = {}
+        for doc_key in owners:
+            if doc_key not in note_sha256:
+                fail(f"文书 {doc_key} 缺原文哈希")
+            notes[doc_key] = _identifier(note_sha256[doc_key], f"{doc_key} 的原文哈希")
+
     empty = sorted({p for p in scope} - {p for _, p in enabled})
     if empty:
         fail(f"声明了表型但清单里没有任何启用任务:{empty}")
 
     return {"scope": scope, "keys": frozenset(enabled), "disabled": frozenset(disabled),
             "patient_of": dict(owners), "gold": gold, "meta": dict(meta),
-            "k": len(enabled),
+            "k": len(enabled), "note_sha256": notes,
             "enabled_per_doc": {d: sum(1 for k in enabled if k[0] == d)
                                 for d in owners}}
 

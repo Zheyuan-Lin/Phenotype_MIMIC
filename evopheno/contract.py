@@ -8,6 +8,8 @@
 "检查没跑"会伪装成"检查通过"。
 """
 
+import hashlib
+
 #: 16 个临床表型。`none` 不是第 17 项(§2.1),它是"以上均无"的派生判断。
 PHENOTYPES = (
     "alcohol_abuse", "c_diff_complication", "c_diff_past", "dementia",
@@ -69,6 +71,22 @@ def classify(final_state, gold):
         return "X"
     answered_positive = final_state == "POS"
     return "C" if answered_positive == (gold == 1) else "E"
+
+
+def rows_digest(rows):
+    """这批合表的指纹。
+
+    用来确认 scores、result 和 check_margins 拿到的是**同一批** rows。边际相同
+    的不同配对能让真实的 0 纠正 0 改坏变成 1 纠正 1 改坏(审查 2026-12-18),
+    光比边际抓不住 —— 审查自己给的办法是"按输入键和值的摘要复查来源"。
+
+    按排序后的键值算,所以与行序无关。
+    """
+    payload = "\x1f".join(
+        f"{r['doc_key']}\x1e{r['phenotype']}\x1e{r['gold']}"
+        f"\x1e{r['baseline']}\x1e{r['candidate']}"
+        for r in sorted(rows, key=lambda r: (r["doc_key"], r["phenotype"])))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
 def ratio(numerator, denominator):

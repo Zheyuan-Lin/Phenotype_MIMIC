@@ -7,7 +7,7 @@ A 是 N 中给出 POS 或 NEG 的数。K 用于工程完整性与成本,N 用于
 
 import collections
 
-from .contract import PHENOTYPES, fail, ratio   # noqa: F401  PHENOTYPES 供调用方用
+from .contract import PHENOTYPES, fail, ratio, rows_digest   # noqa: F401  PHENOTYPES 供调用方用
 
 #: 八格的固定顺序。行是金标,列是终态(§3.2)。
 CELLS = ("tp", "fn", "u1", "x1", "fp", "tn", "u0", "x0")
@@ -78,6 +78,20 @@ def unestimable(s):
             for name in DENOMINATORS if s[name] is None}
 
 
+def patient_support(rows):
+    """每个表型的患者数与阳性患者数 —— §3.2「报告每项的患者数、阳性患者数」。
+
+    标签是**小结的属性**不是患者的属性:同一患者的不同住院可以标签相反,所以
+    阳/阴患者数之和可以超过患者总数。这两个数只作支持度描述,不可当分母。
+    """
+    patients = {r["patient_key"] for r in rows}
+    positive = {r["patient_key"] for r in rows if r["gold"] == 1}
+    negative = {r["patient_key"] for r in rows if r["gold"] == 0}
+    return {"patients": len(patients), "positive_patients": len(positive),
+            "negative_patients": len(negative),
+            "discordant_patients": len(positive & negative)}
+
+
 def summarise(rows, run):
     """八格 + 派生 + 八指标,合成一份报表。"""
     t = tally(rows, run)
@@ -113,18 +127,22 @@ def score(rows, scope, runs=("baseline", "candidate")):
     if stray:
         fail(f"rows 含范围之外的表型 {stray[:5]},会被 pooled 计入")
     by_phenotype = {
-        p: {run: summarise([r for r in rows if r["phenotype"] == p], run)
-            for run in runs}
+        p: {**{run: summarise([r for r in rows if r["phenotype"] == p], run)
+               for run in runs},
+            "support": patient_support([r for r in rows if r["phenotype"] == p])}
         for p in scope
     }
     for p in scope:
         for run in runs:
             check_identities(by_phenotype[p][run], f"{p}/{run}")
+    support = {"all": patient_support(rows)}
     return {
+        "rows_digest": rows_digest(rows),
         "n_keys": len(rows),
         "patients": len({r["patient_key"] for r in rows}),
         "by_phenotype": by_phenotype,
         "pooled": {run: summarise(rows, run) for run in runs},
+        "support": support,
         "macro_f1": {run: macro_f1(by_phenotype, scope, run) for run in runs},
     }
 
