@@ -17,12 +17,12 @@
 import hashlib
 import json
 
-from ..contract import PHENOTYPES, fail
+from ..core import PHENOTYPES, fail
 
 SCHEMA = "criteria-v1"
 
 #: 条件能引用的卡字段。`definition_text` 不在其中 —— 它是这张卡要回答的问题,
-#: 不是判定条件;`no_mention` 是政策,由 validate 直接执行,不进条件矩阵。
+#: 不是判定条件;`no_mention` 是二元规则,写在提示里,不进条件矩阵。
 CRITERION_FIELDS = ("inclusion", "exclusion", "time_window")
 
 #: 纳入条件之间的关系。**只作用于 inclusion**:排除项与时间窗从不参与这个组,

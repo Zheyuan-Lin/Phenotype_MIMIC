@@ -7,7 +7,7 @@
 import pytest
 
 from evopheno import DataError
-from evopheno.contract import PHENOTYPES
+from evopheno.core import PHENOTYPES
 from evopheno.skills import criteria
 from evopheno.skills.definitions import Library, make_card
 

@@ -13,7 +13,7 @@
 
 import re
 
-from ..contract import fail
+from ..core import fail
 
 #: 词内分隔符。`C. difficile`、`C.difficile`、`C difficile`、`c-diff` 在真实
 #: 小结里都出现,它们的差别全在这几个字符上。

@@ -11,7 +11,7 @@
 那正是自行补全。
 """
 
-from ..contract import fail
+from ..core import fail
 
 #: 证据讲的是谁。家属史在 vte_past、dementia、depression 上是主要混淆来源。
 SUBJECTS = ("patient", "family", "unknown")
@@ -28,8 +28,8 @@ ASSERTIONS = ("confirmed", "negated", "suspected", "conditional", "unknown")
 STATUSES = ("active", "resolved", "recurrent", "unknown")
 
 #: 一条事件的字段。**恰好这些** —— 多余字段按 SCHEMA 拒,理由同
-#: `prompts.FORBIDDEN_PAYLOAD_KEYS`:悄悄删掉只会让下次再犯。
-EVENT_FIELDS = ("evidence_id", "event", "subject", "temporality",
+#: 多余字段可能是越权字段。
+EVENT_FIELDS = ("line", "event", "subject", "temporality",
                 "assertion", "status")
 
 _DIMENSIONS = {"subject": SUBJECTS, "temporality": TEMPORALITY,
@@ -51,10 +51,10 @@ def check(item):
     extra = sorted(set(item) - set(EVENT_FIELDS))
     if extra:
         fail(f"事件含未知字段 {extra},只允许 {list(EVENT_FIELDS)}")
-    for field in ("evidence_id", "event"):
+    for field in ("line", "event"):
         if not isinstance(item[field], str) or not item[field].strip():
             fail(f"事件的 {field} 必须是非空字符串")
-    out = {"evidence_id": item["evidence_id"].strip(),
+    out = {"line": item["line"].strip(),
            "event": item["event"].strip()}
     for field, allowed in _DIMENSIONS.items():
         value = item[field]

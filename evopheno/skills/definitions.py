@@ -11,8 +11,11 @@
 import hashlib
 import json
 
-from ..contract import PHENOTYPES, fail
-from .validate import NO_MENTION_POLICIES
+from ..core import PHENOTYPES, fail
+
+#: 未提及时的二元规则。v3 只有二元标签,所以唯一合法值是 NEG(= 0)。
+NO_MENTION_POLICIES = ("NEG",)
+
 
 #: §2.1 定义卡的必填字段。`sha256` 由其余字段算出,不由作者填。
 CARD_FIELDS = ("phenotype", "definition_text", "inclusion", "exclusion",
@@ -108,3 +111,13 @@ class Library:
         if absent:
             fail(f"定义库缺这些表型的卡:{absent}")
         return True
+
+    def digest(self):
+        """整套卡的版本摘要,写进 run.json。"""
+        blob = json.dumps(self.revisions(), sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
+
+
+def load_library(path):
+    blob = json.loads(open(path, encoding="utf-8").read())
+    return Library(blob["cards"] if isinstance(blob, dict) else blob)

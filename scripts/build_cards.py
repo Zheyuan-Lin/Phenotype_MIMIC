@@ -12,9 +12,7 @@
 以下的内容**一概不取** —— 合成例句、复核问题和来源链接按该稿自己的要求不得进
 zero-shot 提示。
 
-`no_mention` 按散文稿写明的默认取 `NEG` —— 「全文已核实、目标未出现时判阴性」。
-其中"已核实"由 `validate.py` 另行强制:覆盖未确认时一律 `PARTIAL_ABSENCE`,
-所以这张卡上的 `NEG` 不等于"没搜到就算阴性"。
+`no_mention` 取 `NEG`:目标在小结里未出现时判 0。v3 只有二元标签,这是唯一合法值。
 
 本项目没有第二位复核者,所以**不设签核环节**。政策是代码里的默认值,
 不是被人复核过的决定 —— 这一点如实记在卡的 `source` 里,别在报告里说成已批准。
@@ -28,7 +26,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
-from evopheno.contract import PHENOTYPES, DataError, fail          # noqa: E402
+from evopheno.core import PHENOTYPES, DataError, fail          # noqa: E402
 from evopheno.skills.definitions import make_card                  # noqa: E402
 
 #: 卡小节的标题:`### 02 · Prior venous thromboembolism (\`vte_past\`)`
@@ -110,10 +108,8 @@ def main():
     ap.add_argument("target", help="写出的卡文件(JSON)")
     ap.add_argument("--revision", default="EN-draft-2026-12-19",
                     help="卡版本号,进 run_manifest")
-    ap.add_argument("--no-mention", default="NEG", choices=("NEG", "UNKNOWN"),
-                    dest="no_mention",
-                    help="未提及政策。NEG 是散文稿写明的默认;改成 UNKNOWN 会"
-                         "整体抬高拒答率,要在 run_manifest 里看得见")
+    ap.add_argument("--no-mention", default="NEG", choices=("NEG",), dest="no_mention",
+                    help="未提及政策。v3 只有二元标签,未提及判 0")
     args = ap.parse_args()
 
     try:

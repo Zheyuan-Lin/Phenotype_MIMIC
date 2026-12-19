@@ -1,0 +1,168 @@
+"""数据适配 —— 受控名册、原文与参考 → 任务清单(docs 02、05)。
+
+受控区布局沿用 scripts/e01_dataset.py 的产物:
+
+    controlled/split.csv      patient_key, doc_key, split
+    derived/note_index.csv    … dup_group, status
+    raw/MANIFEST.csv          doc_key, sha256, …
+    raw/notes/<doc_key>.txt
+    sealed/reference.csv      doc_key, phenotype, reference, valid
+
+预测侧只拿 `tasks()` 与 `read_note()`。`reference()` 与患者映射只给评分器。
+"""
+
+import csv
+import hashlib
+import os
+import pathlib
+import sys
+
+from .core import PHENOTYPES, SPLITS, fail
+
+csv.field_size_limit(sys.maxsize)
+
+TASK_FIELDS = ("doc_key", "phenotype", "note_sha256")
+
+
+def root():
+    raw = os.environ.get("E01_DATA_ROOT")
+    if not raw:
+        fail("E01_DATA_ROOT 未设置 —— 正文不在仓库内,必须显式指向受控区")
+    path = pathlib.Path(raw).expanduser()
+    if not path.is_dir():
+        fail(f"{path} 不存在")
+    return path
+
+
+def _rows(path):
+    with open(path, newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def sha256(raw):
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+# ------------------------------------------------------------ 分区核验(D1)
+
+def check_partition(split_rows, index_rows=()):
+    """一份小结只属一人、一名患者的全部住院同区、重复簇不跨区。
+
+    返回 doc_key → (patient_key, split)。任一冲突即中止并列出冲突。
+    """
+    owner, problems = {}, []
+    for row in split_rows:
+        doc, patient, split = row["doc_key"], row["patient_key"], row["split"]
+        if split not in SPLITS:
+            problems.append(f"{doc}: 未知分区 {split!r}")
+        if doc in owner and owner[doc] != (patient, split):
+            problems.append(f"{doc}: 同一小结关联到 {owner[doc]} 与 {(patient, split)}")
+        owner[doc] = (patient, split)
+
+    splits_of = {}
+    for patient, split in owner.values():
+        splits_of.setdefault(patient, set()).add(split)
+    problems += [f"患者 {p} 跨区 {sorted(s)}" for p, s in splits_of.items() if len(s) > 1]
+
+    clusters = {}
+    for row in index_rows:
+        if row.get("dup_group") and row["doc_key"] in owner:
+            clusters.setdefault(row["dup_group"], set()).add(owner[row["doc_key"]][1])
+        if row.get("status") not in (None, "", "included"):
+            problems.append(f"{row['doc_key']}: 状态 {row['status']!r} 未放行")
+    problems += [f"重复簇 {g} 跨区 {sorted(s)}" for g, s in clusters.items() if len(s) > 1]
+
+    if problems:
+        fail(f"分区核验未通过({len(problems)} 处):" + "; ".join(sorted(problems)[:10]))
+    return owner
+
+
+def roster(base, split, *, patients=None):
+    """某分区的 [(doc_key, patient_key)],按患者键排序。
+
+    `patients=N` 取按患者键排序的前 N 位的**全部住院**,名单预先确定,不按难度抽样。
+    """
+    owner = check_partition(_rows(base / "controlled" / "split.csv"),
+                            _rows(base / "derived" / "note_index.csv")
+                            if (base / "derived" / "note_index.csv").exists() else ())
+    docs = sorted((d, p) for d, (p, s) in owner.items() if s == split)
+    if not docs:
+        fail(f"分区 {split} 没有任何小结")
+    if patients is not None:
+        keep = sorted({p for _, p in docs})[:patients]
+        docs = [(d, p) for d, p in docs if p in keep]
+    return docs
+
+
+def note_hashes(base, doc_keys):
+    wanted = set(doc_keys)
+    out = {r["doc_key"]: r["sha256"] for r in _rows(base / "raw" / "MANIFEST.csv")
+           if r["doc_key"] in wanted}
+    missing = sorted(wanted - set(out))
+    if missing:
+        fail(f"MANIFEST.csv 缺 {len(missing)} 份小结的哈希,例如 {missing[:3]}")
+    return out
+
+
+def read_note(base, doc_key, expected_sha256):
+    raw = (base / "raw" / "notes" / f"{doc_key}.txt").read_text(encoding="utf-8")
+    if not raw.strip():
+        fail(f"{doc_key} 正文为空")
+    if sha256(raw) != expected_sha256:
+        fail(f"{doc_key} 的原文哈希与清单不符")
+    return raw
+
+
+# ------------------------------------------------------------ 任务清单
+
+def expand(hashes, scope=PHENOTYPES):
+    """名册 × 表型的笛卡尔积 S,按键排序。"""
+    return [{"doc_key": d, "phenotype": p, "note_sha256": hashes[d]}
+            for d in sorted(hashes) for p in scope]
+
+
+def write_tasks(path, tasks):
+    with open(path, "w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=TASK_FIELDS)
+        writer.writeheader()
+        writer.writerows(tasks)
+
+
+def read_tasks(path):
+    rows = _rows(path)
+    if not rows or tuple(rows[0]) != TASK_FIELDS:
+        fail(f"{path} 的列应为 {TASK_FIELDS}")
+    keys = [(r["doc_key"], r["phenotype"]) for r in rows]
+    if len(keys) != len(set(keys)):
+        fail(f"{path} 含重复任务键")
+    bad = sorted({p for _, p in keys} - set(PHENOTYPES))
+    if bad:
+        fail(f"{path} 含未知表型 {bad}")
+    return rows
+
+
+# ------------------------------------------------------------ 评分器专用
+
+def reference(base, keys):
+    """封存参考 → {(doc_key, phenotype): 0 | 1 | None}。
+
+    `valid=0` 是显式缺失,合法;缺行不合法(验收 D3)。
+    """
+    wanted = set(keys)
+    out = {}
+    for row in _rows(base / "sealed" / "reference.csv"):
+        key = (row["doc_key"], row["phenotype"])
+        if key not in wanted:
+            continue
+        if key in out:
+            fail(f"参考表重复 {key}")
+        if row["valid"] == "1":
+            if row["reference"] not in ("0", "1"):
+                fail(f"{key} 的参考值非法:{row['reference']!r}")
+            out[key] = int(row["reference"])
+        else:
+            out[key] = None
+    missing = sorted(wanted - set(out))
+    if missing:
+        fail(f"参考表缺 {len(missing)} 个键,例如 {missing[:3]} —— 缺行阻断,显式缺失才合法")
+    return out

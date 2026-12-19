@@ -1,0 +1,197 @@
+"""R1、R2、R3、D4、D5:派发、续跑、导出与隔离。"""
+
+import asyncio
+import json
+import os
+
+import pytest
+
+from conftest import FakeEndpoint, client, config, note_for, user_payload, write_root
+from evopheno import DataError, data, runner, scoring, strategies
+from evopheno.core import ConfigBlocked
+
+DOCS = [("d1", "p1", "build"), ("d2", "p1", "build"), ("d3", "p2", "build")]
+
+
+def prepare(tmp_path, *, reference=None):
+    base = write_root(tmp_path / "root", DOCS, reference=reference)
+    docs = data.roster(base, "build")
+    tasks = data.expand(data.note_hashes(base, [d for d, _ in docs]))
+    return base, tasks
+
+
+def go(base, tasks, library, fake, out, cfg=None, *, concurrency=4, **kw):
+    cfg = cfg or config()
+    c = client(fake, concurrency=concurrency)
+    return asyncio.run(runner.run(
+        cfg, tasks, load_note=lambda d, h: data.read_note(base, d, h), library=library,
+        clients={"main": c}, strategy=strategies.build(cfg), out_dir=out, **kw)), c
+
+
+def by_note(body):
+    """固定回复:看自己那份小结里的标记决定标签。"""
+    lines = user_payload(body)["note"]
+    return '{"label": 1}' if any("MARK-d2" in l["text"] for l in lines) else '{"label": 0}'
+
+
+def results(out):
+    return {(r["doc_key"], r["phenotype"]): r["final_state"]
+            for r in runner.read_jsonl(out / "results.jsonl")}
+
+
+def test_r1_serial_and_concurrent_agree_and_respect_limit(tmp_path, library):
+    base, tasks = prepare(tmp_path)
+    serial, _ = go(base, tasks, library, FakeEndpoint(by_note), tmp_path / "s",
+                   concurrency=1, workers=1)
+    fake = FakeEndpoint(by_note, delay=0.002)
+    parallel, c = go(base, tasks, library, fake, tmp_path / "p", concurrency=3, workers=12)
+    assert serial == parallel == {"0": 32, "1": 16}
+    assert results(tmp_path / "s") == results(tmp_path / "p")
+    assert 1 < c.peak_in_flight <= 3
+    # 无跨任务串文:每个请求只含自己那份小结
+    for body in fake.bodies:
+        marks = {l["text"].split()[0] for l in user_payload(body)["note"] if "MARK-" in l["text"]}
+        assert len(marks) == 1
+
+
+def test_r3_export_is_exact_and_scorable(tmp_path, library):
+    base, tasks = prepare(tmp_path, reference={("d2", "hfref"): 1})
+    go(base, tasks, library, FakeEndpoint(by_note), tmp_path / "r")
+    preds = scoring.load_predictions(tmp_path / "r" / "predictions.csv", tasks, split="build")
+    keys = [(t["doc_key"], t["phenotype"]) for t in tasks]
+    s = scoring.score(scoring.join(keys, preds, data.reference(base, keys),
+                                   {"d1": "p1", "d2": "p1", "d3": "p2"}))
+    assert s["k"] == 48 and s["complete"] and s["by_phenotype"]["hfref"]["tp"] == 1
+    assert s["by_phenotype"]["sle"]["fp"] == 1
+    assert len((tmp_path / "r" / "run.json").read_text()) > 0
+    assert data.read_tasks(tmp_path / "r" / "tasks.csv") == tasks
+
+
+def test_r2_interrupt_before_send_resumes(tmp_path, library):
+    base, tasks = prepare(tmp_path)
+    out = tmp_path / "r"
+    go(base, tasks[:10], library, FakeEndpoint(), out)      # 先跑一部分
+    # 同一配置、同一清单才能续跑:这里换清单必须被拒
+    with pytest.raises(DataError, match="run.json"):
+        go(base, tasks, library, FakeEndpoint(), out)
+
+
+def test_r2_resume_paths(tmp_path, library):
+    base, tasks = prepare(tmp_path)
+    out = tmp_path / "r"
+    calls = {"n": 0}
+
+    def crash_after(body):
+        calls["n"] += 1
+        if calls["n"] == 5:
+            raise KeyboardInterrupt            # 发出后未收到回复即中断
+        return '{"label": 0}'
+
+    with pytest.raises(KeyboardInterrupt):
+        go(base, tasks, library, FakeEndpoint(crash_after), out, concurrency=1, workers=1)
+    done = results(out)
+    assert len(done) == 4 and not (out / ".lock").exists()
+
+    # 发出后无回执:先核查,不自动重发
+    fake = FakeEndpoint()
+    with pytest.raises(DataError, match="核查"):
+        go(base, tasks, library, fake, out)
+    assert fake.bodies == []
+
+    # 按登记政策统一记 FAIL(INTERRUPTED),其余继续;已有终态的不再发送
+    counts, _ = go(base, tasks, library, fake, out, resolve_unanswered=True)
+    assert counts == {"0": 47, "FAIL": 1} and len(fake.bodies) == 48 - 5
+    rows = runner.read_jsonl(out / "results.jsonl")
+    assert [r["reason"] for r in rows if r["final_state"] == "FAIL"] == ["INTERRUPTED"]
+
+    # 写入终态后再跑:全部跳过
+    again = FakeEndpoint()
+    go(base, tasks, library, again, out)
+    assert again.bodies == []
+
+
+def test_r2_changed_config_duplicate_and_half_line_are_refused(tmp_path, library):
+    base, tasks = prepare(tmp_path)
+    out = tmp_path / "r"
+    go(base, tasks, library, FakeEndpoint(), out)
+    with pytest.raises(DataError, match="run.json"):
+        go(base, tasks, library, FakeEndpoint(), out, config(decoding={"temperature": 0.7}))
+
+    path = out / "results.jsonl"
+    blob = path.read_bytes()
+    first = blob.split(b"\n")[0]
+    path.write_bytes(blob + first + b"\n")
+    with pytest.raises(DataError, match="重复"):
+        go(base, tasks, library, FakeEndpoint(), out)
+    path.write_bytes(blob + b'{"doc_key": "d1"')
+    with pytest.raises(DataError, match="半行"):
+        go(base, tasks, library, FakeEndpoint(), out)
+
+
+def test_single_writer_lock(tmp_path, library):
+    base, tasks = prepare(tmp_path)
+    out = tmp_path / "r"
+    out.mkdir()
+    (out / ".lock").write_text("123")
+    with pytest.raises(DataError, match="写入者"):
+        go(base, tasks, library, FakeEndpoint(), out)
+
+
+def test_config_blocked_stops_the_run(tmp_path, library):
+    base, tasks = prepare(tmp_path)
+    fake = FakeEndpoint(lambda body: {"model": "other", "choices": [
+        {"message": {"content": '{"label": 0}'}, "finish_reason": "stop"}]})
+    with pytest.raises(ConfigBlocked):
+        go(base, tasks, library, fake, tmp_path / "r", concurrency=1, workers=1)
+    assert results(tmp_path / "r") == {}
+
+
+def test_d4_hidden_labels_and_order_do_not_change_inputs(tmp_path, library):
+    base, tasks = prepare(tmp_path, reference={("d1", "sle"): 1})
+    fake_a = FakeEndpoint(by_note)
+    go(base, tasks, library, fake_a, tmp_path / "a", concurrency=1, workers=1)
+
+    # 置换隐藏标签与缺失位置,打乱任务顺序
+    base_b = write_root(tmp_path / "root_b", DOCS,
+                        reference={("d3", "sle"): 1, ("d2", "hfref"): None})
+    fake_b = FakeEndpoint(by_note)
+    go(base_b, list(reversed(tasks)), library, fake_b, tmp_path / "b",
+       config(run_id="T2"), concurrency=1, workers=1)
+    key = lambda b: json.dumps(b, sort_keys=True)
+    assert sorted(map(key, fake_a.bodies)) == sorted(map(key, fake_b.bodies))
+    assert results(tmp_path / "a") == results(tmp_path / "b")
+
+
+def test_d5_no_reference_or_cross_task_content_reaches_the_model(tmp_path, library):
+    secret = "SECRET-7731"
+    base, tasks = prepare(tmp_path)
+    with open(base / "sealed" / "reference.csv", "a") as fh:
+        fh.write(f"{secret},sle,1,1\n")
+    os.environ["EVO_TOKEN_TEST"] = secret
+    try:
+        fake = FakeEndpoint()
+        go(base, tasks, library, fake, tmp_path / "r")
+    finally:
+        del os.environ["EVO_TOKEN_TEST"]
+    for body in fake.bodies:
+        text = json.dumps(body)
+        assert secret not in text
+        for forbidden in ("p1", "p2", "build", "doc_key", "patient", "split", "run_id"):
+            assert f'"{forbidden}"' not in text
+    events = (tmp_path / "r" / "events.jsonl").read_text()
+    assert secret not in events
+    d1 = [b for b in fake.bodies if "MARK-d1" in json.dumps(b)]
+    assert all("MARK-d2" not in json.dumps(b) for b in d1)
+
+
+def test_d6_test_split_requires_frozen_config():
+    with pytest.raises(DataError, match="冻结"):
+        config(split="test")
+    assert config(split="test", frozen=True).split == "test"
+
+
+def test_zeroshot_config_cannot_open_tools():
+    with pytest.raises(DataError, match="工具"):
+        config(skills=["search_note"])
+    with pytest.raises(DataError, match="一次"):
+        config(budget={"model_requests": 2})

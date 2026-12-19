@@ -1,0 +1,14 @@
+{
+ "run_id": "B0-review-oss120-build",
+ "split": "build",
+ "strategy": "agent",
+ "models": {"main": "oss120", "reviewer": "oss120"},
+ "parent_id": "B0-oss120-build",
+ "change": "add a blind independent review; reviewer label wins on disagreement; review failure is FAIL",
+ "skills": ["search_note", "read_context"],
+ "review": {"role": "reviewer", "on_disagree": "reviewer"},
+ "decoding": {"temperature": 0.0, "max_tokens": 512},
+ "budget": {"model_requests": 9, "tool_steps": 7, "input_tokens": 500000, "output_tokens": 4096},
+ "concurrency": 8,
+ "seed": 20261219
+}

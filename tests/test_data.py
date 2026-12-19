@@ -1,0 +1,108 @@
+"""D1–D3:分区、键与参考的核对。"""
+
+import csv
+
+import pytest
+
+from conftest import write_root
+from evopheno import DataError, data
+from evopheno.core import PHENOTYPES
+from evopheno.runner import PREDICTION_FIELDS
+from evopheno.scoring import load_predictions
+
+DOCS = [("d1", "p1", "build"), ("d2", "p1", "build"), ("d3", "p2", "val")]
+
+
+def test_clean_partition_passes(tmp_path):
+    base = write_root(tmp_path, DOCS)
+    assert data.roster(base, "build") == [("d1", "p1"), ("d2", "p1")]
+
+
+@pytest.mark.parametrize("docs,index,needle", [
+    ([("d1", "p1", "build"), ("d2", "p1", "val")], (), "跨区"),
+    ([("d1", "p1", "build"), ("d1", "p2", "build")], (), "同一小结"),
+    (DOCS, [{"doc_key": "d1", "dup_group": "g", "status": "included"},
+            {"doc_key": "d3", "dup_group": "g", "status": "included"}], "重复簇"),
+    (DOCS, [{"doc_key": "d1", "dup_group": "", "status": "pending_review"}], "未放行"),
+])
+def test_d1_partition_conflicts_stop_before_running(tmp_path, docs, index, needle):
+    base = write_root(tmp_path, docs, index=index)
+    with pytest.raises(DataError, match=needle):
+        data.roster(base, "build")
+
+
+def test_patient_subset_keeps_all_admissions(tmp_path):
+    base = write_root(tmp_path, DOCS + [("d4", "p0", "build")])
+    assert data.roster(base, "build", patients=1) == [("d4", "p0")]
+    assert {d for d, _ in data.roster(base, "build", patients=2)} == {"d1", "d2", "d4"}
+
+
+def _tasks(base):
+    docs = data.roster(base, "build")
+    return data.expand(data.note_hashes(base, [d for d, _ in docs]))
+
+
+def _write_preds(path, tasks, *, drop=(), extra=(), mutate=None, fields=PREDICTION_FIELDS):
+    rows = [{"run_id": "R", "split": "build", "doc_key": t["doc_key"],
+             "phenotype": t["phenotype"], "final_state": "0",
+             "note_sha256": t["note_sha256"]} for t in tasks
+            if (t["doc_key"], t["phenotype"]) not in drop]
+    rows += list(extra)
+    if mutate:
+        mutate(rows)
+    with open(path, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    return path
+
+
+def test_d2_independent_roster_rejects_bad_keys(tmp_path):
+    base = write_root(tmp_path / "root", DOCS)
+    tasks = _tasks(base)
+    assert len(load_predictions(_write_preds(tmp_path / "ok.csv", tasks), tasks)) == 32
+
+    # 双方与任务文件同时删除同一键:独立名册仍要求它在
+    dropped = ("d1", PHENOTYPES[0])
+    shrunk = [t for t in tasks if (t["doc_key"], t["phenotype"]) != dropped]
+    assert data.expand(data.note_hashes(base, ["d1", "d2"])) != shrunk
+    with pytest.raises(DataError, match="缺"):
+        load_predictions(_write_preds(tmp_path / "a.csv", tasks, drop={dropped}), tasks)
+
+    dup = dict(run_id="R", split="build", doc_key="d1", phenotype=PHENOTYPES[0],
+               final_state="1", note_sha256=tasks[0]["note_sha256"])
+    with pytest.raises(DataError, match="重复"):
+        load_predictions(_write_preds(tmp_path / "b.csv", tasks, extra=[dup]), tasks)
+    foreign = dict(dup, doc_key="zz")
+    with pytest.raises(DataError, match="清单外"):
+        load_predictions(_write_preds(tmp_path / "c.csv", tasks, extra=[foreign]), tasks)
+
+    def bad_hash(rows):
+        rows[0]["note_sha256"] = "0" * 64
+    with pytest.raises(DataError, match="哈希"):
+        load_predictions(_write_preds(tmp_path / "d.csv", tasks, mutate=bad_hash), tasks)
+
+
+def test_d3_reference_missing_vs_deleted(tmp_path):
+    key = ("d1", "hfref")
+    base = write_root(tmp_path, DOCS, reference={key: None})
+    keys = [(t["doc_key"], t["phenotype"]) for t in _tasks(base)]
+    ref = data.reference(base, keys)
+    assert ref[key] is None and sum(v is not None for v in ref.values()) == len(keys) - 1
+
+    path = base / "sealed" / "reference.csv"
+    rows = [r for r in csv.DictReader(open(path))
+            if (r["doc_key"], r["phenotype"]) != key]
+    with open(path, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=["doc_key", "phenotype", "reference", "valid"])
+        w.writeheader()
+        w.writerows(rows)
+    with pytest.raises(DataError, match="缺行"):
+        data.reference(base, keys)
+
+
+def test_note_hash_mismatch_blocks(tmp_path):
+    base = write_root(tmp_path, DOCS)
+    (base / "raw" / "notes" / "d1.txt").write_text("edited")
+    with pytest.raises(DataError, match="哈希"):
+        data.read_note(base, "d1", data.note_hashes(base, ["d1"])["d1"])

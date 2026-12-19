@@ -13,7 +13,7 @@ derived/dedup/ 下,与这里完全分开。
 import hashlib
 import re
 
-from ..contract import fail
+from ..core import fail
 
 
 def digest(raw):
