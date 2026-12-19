@@ -238,3 +238,50 @@ def test_the_two_arms_share_everything_but_the_output_contract():
         names = list(inspect.signature(fn).parameters)
         assert names[:5] == ["ws", "gateway", "budget", "scheduler", "task_key"]
         assert "context_tokens" in names
+
+
+# ================================================ BMI 端点文档对照(2026-12-19)
+
+def test_a_fenced_json_object_is_unwrapped_but_prose_is_not():
+    """整段代码围栏是传输外壳,剥掉它不是"从散文里猜标签"(验收项 T03)。
+
+    不剥的后果是实打实的:gemma、llama 这类即便被要求不要 markdown 也惯于把
+    JSON 包进 ```json,于是整轮 8,256 个任务**全部**记成 FAIL,而那是外壳问题。
+    """
+    import json as _json
+    from evopheno.runtime.adapters import parse_action
+    from evopheno.skills import prompts
+
+    allowed = prompts.ALLOWED_ACTIONS["zeroshot"]
+    body = _json.dumps({"label": "NEG"})
+    for wrapped in (body, f"```json\n{body}\n```", f"```\n{body}\n```"):
+        action, _ = parse_action(wrapped, "json_action", allowed)
+        assert action is not None and action["args"] == {"label": "NEG"}, wrapped
+    # 围栏外面有任何非空白内容就不剥 —— 那才是"猜"
+    for guessy in (f"Answer:\n```json\n{body}\n```", f"Here it is: {body}",
+                   f"```\n{body}\n```\n```\n{body}\n```"):
+        assert parse_action(guessy, "json_action", allowed) == (None, "SCHEMA")
+
+
+def test_base_url_may_not_already_carry_the_api_path():
+    """服务文档给 medgemma 的是带 `/v1/completions` 的完整地址。
+
+    整条粘进来会拼成 `/v1/completions/v1/completions`,服务回 404,而 404 被
+    当成配置阻断 —— 排查时看到的却是"路径或服务名不符"。
+    """
+    from evopheno.runtime.gateway import Endpoint
+
+    hosts = ("llm1.example",)
+
+    def make(url, api):
+        return Endpoint(alias="med27", served_model_id="m", base_url=url,
+                        api=api, adapter_mode="json_action",
+                        service_revision="r", allowed_hosts=hosts)
+
+    # 尾斜杠照样吃掉(文档里 gpt-oss 那一行就带尾斜杠)
+    assert make("http://llm1.example:8000/gpt-oss-120b/", "chat").url == \
+        "http://llm1.example:8000/gpt-oss-120b/v1/chat/completions"
+    assert make("http://llm1.example:8000/medgemma-27b", "completions").url == \
+        "http://llm1.example:8000/medgemma-27b/v1/completions"
+    with pytest.raises(DataError, match="已经带了接口路径"):
+        make("http://llm1.example:8000/medgemma-27b/v1/completions", "completions")

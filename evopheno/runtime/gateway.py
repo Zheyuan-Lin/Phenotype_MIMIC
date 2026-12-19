@@ -78,6 +78,15 @@ class Endpoint:
             fail(f"主机 {host!r} 不在白名单 {list(allowed_hosts)} 内 —— "
                  "正文是受限数据,发错地方收不回来。不尝试、不回退。")
         adapters.path_for(api)
+        # **基址不能自带接口路径。** 服务文档里 medgemma 那一行给的就是带
+        # `/v1/completions` 的完整地址,整条粘进来会拼成
+        # `/v1/completions/v1/completions` —— 服务回 404,而 404 会被当成配置
+        # 阻断,排查时看到的却是"路径或服务名不符"(2026-12-19 复查端点文档)。
+        trimmed = base_url.rstrip("/")
+        for kind in adapters.API_KINDS:
+            if trimmed.endswith(adapters.path_for(kind)):
+                fail(f"base_url 已经带了接口路径 {adapters.path_for(kind)!r} —— "
+                     "只给到服务名为止,接口路径由 api 决定")
         if adapter_mode not in adapters.ADAPTER_MODES:
             fail(f"适配模式非法:{adapter_mode!r}")
         # 原生工具调用挂在 chat 的 message.tool_calls 上,completions 接口根本

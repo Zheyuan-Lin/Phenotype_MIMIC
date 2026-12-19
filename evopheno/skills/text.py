@@ -11,6 +11,7 @@ derived/dedup/ 下,与这里完全分开。
 """
 
 import hashlib
+import re
 
 from ..contract import fail
 
@@ -115,3 +116,50 @@ def coverage(raw, shown_ids):
     return {"shown": len(seen), "units": len(ids),
             "complete": bool(ids) and seen == set(ids),
             "unread": [i for i in ids if i not in seen]}
+
+
+#: section 头的两种形态。**只认版式,不认词义** —— 这里没有任何一个科室名、
+#: 检查名或疾病名,所以换一个表型、换一家医院的模板都不需要改这张表。
+_LABELLED = re.compile(r"^([A-Z][A-Za-z0-9 /()&',.-]{0,59}?):\s*(.*)$")
+#: 全大写行要**两个以上单词且不含数字**才算头。缺这两条时 `DM2`、`HTN`、`CHF`
+#: 这些正文里的缩写会各自变成一个 section(刚加完就在合成例上撞到了)。
+#: 漏判比误判安全:分组只影响排版,而误判会把一整段病史挂到错误的出处名下。
+_SHOUTED = re.compile(r"^[A-Z][A-Z/&'.-]*(?: +[A-Z][A-Z/&'.-]*)+$")
+
+
+def _header(line):
+    """这一行是不是 section 头 —— 是就返回标签,不是就返回 None。
+
+    两种形态:`Discharge Diagnosis:` 这样的带冒号标题,以及 `HOSPITAL COURSE`
+    这样的全大写行。带冒号的那种**后面可以直接跟内容** —— 真实小结里
+    `Past Medical History: HTN, DM2` 是一行而不是两行,把它判成"不是头"会让
+    整段病史落到上一个 section 名下。
+    """
+    stripped = line.strip()
+    if not stripped:
+        return None
+    found = _LABELLED.match(stripped)
+    if found:
+        return found.group(1).strip()
+    if _SHOUTED.match(stripped) and any(c.isalpha() for c in stripped):
+        return stripped.rstrip(":").strip()
+    return None
+
+
+def sections(raw):
+    """非空单元 → 它所属的 section 名。认不出归属的落 `""`。
+
+    S8 要"跨 section 呈现证据"(审查 2026-12-19 的 HFpEF 例:病史写 CHF、
+    住院经过写 diastolic dysfunction、超声写 LVEF 55%、出院诊断写 heart failure),
+    所以命中要能按出处分组。**分组不改变任何判断** —— 它只决定怎么排版返回值。
+
+    section 头自身属于它自己那一节;第一个头之前的行归 `""`。
+    """
+    current, out = "", {}
+    for unit in all_units(raw):
+        label = _header(unit["text"])
+        if label is not None:
+            current = label
+        if unit["text"].strip():
+            out[unit["id"]] = current
+    return out

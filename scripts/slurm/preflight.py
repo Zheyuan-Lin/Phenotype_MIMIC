@@ -79,7 +79,17 @@ def _capabilities(args):
         raise DataError(f"{args.alias} 的 context_limit 仍是 UNKNOWN —— "
                         "上下文放不下全文时 D 用不了 NO_MENTION,"
                         "两条臂的可达状态会不同,比较不成立")
-    return f"status={row['status']} context={limit}"
+    # **上限要能装下实测的最长载荷。** 原先只查上限"填了没有",于是填 8192 也能
+    # 放行,而实测这个分区在 8k 下有 928/8,256 个任务拿不到全文 —— Z 对未全覆盖的
+    # 请求不给临床标签,那就是 928 行 FAIL,在放行之后才发现(2026-12-19 复查)。
+    needed = args.required_context
+    if needed and int(limit) < needed:
+        raise DataError(
+            f"{args.alias} 的 context_limit 是 {limit},而 --required-context "
+            f"要求 {needed} —— 先跑 scripts/zeroshot.py --measure 取实测值,"
+            "装不下就换更长上下文或预先另定统一长文方案(验收项 T02)")
+    return f"status={row['status']} context={limit}" + \
+           (f" ≥ 实测要求 {needed}" if needed else "")
 
 
 @check("受控区语料完整")
@@ -121,6 +131,9 @@ def main():
     parser.add_argument("--alias", required=True)
     parser.add_argument("--cards", default="controlled/frozen_cards.json")
     parser.add_argument("--capabilities", default="preflight/capabilities.csv")
+    parser.add_argument("--required-context", type=int, default=None,
+                        help="实测需要的上下文 token 数,取自 "
+                             "scripts/zeroshot.py --measure 的 est_tokens_max")
     args = parser.parse_args()
 
     failures = 0

@@ -9,6 +9,7 @@
 """
 
 import json
+import re
 
 from ..contract import fail
 
@@ -37,13 +38,35 @@ def _no_duplicate_keys(pairs):
     return seen
 
 
+#: 整段回复被一个代码围栏包住时的形状。语言标记可有可无。
+_FENCE = re.compile(r"\A```[A-Za-z0-9_+-]*[ \t]*\r?\n(.*)\r?\n?```\Z",
+                    re.DOTALL)
+
+
+def unfence(text):
+    """**整段**被一个代码围栏包住时剥掉它,否则原样返回。
+
+    围栏是 markdown 的传输外壳,不是解释 —— 剥掉它是无歧义的还原,
+    与"从散文里猜标签"(验收项 T03 禁止的那件事)不是一回事:围栏外面不能有
+    任何非空白内容,有就不剥,照样按 SCHEMA 拒。
+
+    不做这一步的后果是实打实的:gemma、llama 这类即便被要求不要 markdown
+    也惯于把 JSON 包进 ```json,于是整轮 8,256 个任务会**全部**记成 FAIL,
+    而那是外壳问题,不是模型答错(2026-12-19 对端点文档的复查)。
+    """
+    stripped = (text or "").strip()
+    found = _FENCE.match(stripped)
+    return (found.group(1).strip(), True) if found else (stripped, False)
+
+
 def _sole_object(text):
     """整段回复必须**恰好是一个 JSON 对象**,前后不能有散文。
 
     原先用正则在任意文本里捞第一个 `{...}`,于是"Maybe this? {…}"也能过
     (审查 2026-12-18)。模型在对象外面写的东西是未定义行为,不是动作。
+    唯一的例外是整段代码围栏,见 `unfence`。
     """
-    stripped = (text or "").strip()
+    stripped, _ = unfence(text)
     if not stripped.startswith("{") or not stripped.endswith("}"):
         return None
     try:

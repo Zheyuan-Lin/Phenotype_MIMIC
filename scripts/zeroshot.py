@@ -234,6 +234,11 @@ def make_gateway(args, run_id):
     # 接口种类按别名注入:medgemma-27b **只有 completions**,而 completions 下
     # 两段提示怎么拼本身就是模板,所以它的 TEMPLATE 要单记一版(§04.2)。
     api = os.environ.get(prefix + "API", "chat").strip() or "chat"
+    args.endpoint_api = api
+    # 注入的模板标识要**记下来**。原先预检查了这个环境变量、网关却只按
+    # api+mode 自算一个 template_id,于是受控环境注入的那一版根本没进产物 ——
+    # 四个模型的包法不同时就无从追溯(2026-12-19 复查;§04.1)。
+    args.injected_template = need["TEMPLATE"]
     endpoint = Endpoint(alias=args.alias, served_model_id=need["MODEL"],
                         base_url=need["ROUTE"], api=api,
                         adapter_mode="json_action",
@@ -277,6 +282,8 @@ def seal(scheduler, library, args, target):
     (target / "run_manifest.json").write_text(json.dumps({
         "run_id": args.run_id, "split": args.split, "arm": args.arm,
         "model_alias": args.alias, "dry_run": args.dry_run,
+        "injected_template": getattr(args, "injected_template", None),
+        "endpoint_api": getattr(args, "endpoint_api", None),
         "definitions": library.revisions(),
         "definitions_sha256": hashlib.sha256(json.dumps(
             library.revisions(), sort_keys=True).encode()).hexdigest(),
