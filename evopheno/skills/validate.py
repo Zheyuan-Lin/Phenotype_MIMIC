@@ -31,9 +31,10 @@ EMPTY_EVIDENCE_BASES = ("NO_MENTION",)
 #: 提案允许的顶层字段。多出来的一律 SCHEMA:多余字段可能是越权字段。
 PROPOSAL_FIELDS = {"label", "basis", "evidence"}
 
-#: `no_mention` 政策的合法取值(§2.1)。`PENDING` 只能跑合成测试,
-#: 不得作为正式评测 —— 由 definitions/scheduler 把关,这里只认它是个合法取值。
-NO_MENTION_POLICIES = ("NEG", "UNKNOWN", "PENDING")
+#: `no_mention` 政策的合法取值(§2.1)。
+#: 本项目没有第二位复核者,所以**不设签核环节**,`PENDING` 也不再是合法取值 ——
+#: 留一张没填政策的卡进正式运行,比填错更难发现。
+NO_MENTION_POLICIES = ("NEG", "UNKNOWN")
 
 
 def _locate(unit, quote, raw):

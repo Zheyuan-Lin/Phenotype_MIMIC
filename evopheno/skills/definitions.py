@@ -99,15 +99,6 @@ class Library:
             fail(f"定义卡 {phenotype} 的摘要与内容不符 —— 停止该配置")
         return card
 
-    def provisional(self):
-        """未定稿的表型 —— `no_mention` 还是 PENDING。
-
-        §2.1:待核对时可以跑合成测试,**禁止作为正式评测**。所以这些表型不能
-        进正式运行,由调度器按分区把关。
-        """
-        return sorted(p for p, c in self._cards.items()
-                      if c["no_mention"] == "PENDING")
-
     def revisions(self):
         """表型 → (revision, sha256)。写进 run_manifest 的定义版本。"""
         return {p: (c["revision"], c["sha256"]) for p, c in self._cards.items()}

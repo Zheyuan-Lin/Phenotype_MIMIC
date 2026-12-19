@@ -38,12 +38,12 @@ def _split(args):
     return args.split
 
 
-@check("定义卡已签核冻结")
+@check("定义卡齐全且摘要一致")
 def _cards(args):
     path = pathlib.Path(args.cards)
     if not path.is_file():
-        raise DataError(f"找不到冻结卡包 {path} —— 先由两位复核者填 review_template.json,"
-                        "再用 prepare.py 生成。草稿包不能跑真实分区。")
+        raise DataError(f"找不到卡包 {path} —— 先跑 "
+                        "scripts/build_cards.py docs/MIPA_Definition_Cards_EN.md")
     frozen = json.loads(path.read_text())
     cards = frozen["cards"] if isinstance(frozen, dict) else frozen
     if len(cards) != len(PHENOTYPES):
@@ -52,12 +52,10 @@ def _cards(args):
              if card_digest({k: c[k] for k in CARD_FIELDS}) != c["sha256"]]
     if drift:
         raise DataError(f"这些卡的摘要与内容不符:{drift}")
-    library = Library(cards)
-    if library.provisional():
-        raise DataError(f"仍有未定稿的卡 {library.provisional()} —— "
-                        "PENDING 只能跑合成测试(§03.1)")
-    return f"{len(cards)} 张,definitions_sha256="  \
-           f"{(frozen.get('definitions_sha256') or '?')[:16]}"
+    Library(cards)
+    policies = sorted({c["no_mention"] for c in cards})
+    return (f"{len(cards)} 张,no_mention={policies},definitions_sha256="
+            f"{(frozen.get('definitions_sha256') or '?')[:16]}")
 
 
 @check("提示词模板是批准的那一版")

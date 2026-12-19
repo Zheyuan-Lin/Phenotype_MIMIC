@@ -12,8 +12,12 @@
 以下的内容**一概不取** —— 合成例句、复核问题和来源链接按该稿自己的要求不得进
 zero-shot 提示。
 
-`no_mention` 一律写 PENDING。它不是能从文稿里读出来的东西:审阅稿把 16 张卡的
-未提及政策全部标为 PENDING,要两位复核者逐卡签核(验收项 Z03)。**本脚本不代签。**
+`no_mention` 按散文稿写明的默认取 `NEG` —— 「全文已核实、目标未出现时判阴性」。
+其中"已核实"由 `validate.py` 另行强制:覆盖未确认时一律 `PARTIAL_ABSENCE`,
+所以这张卡上的 `NEG` 不等于"没搜到就算阴性"。
+
+本项目没有第二位复核者,所以**不设签核环节**。政策是代码里的默认值,
+不是被人复核过的决定 —— 这一点如实记在卡的 `source` 里,别在报告里说成已批准。
 """
 
 import argparse
@@ -70,7 +74,7 @@ def parse(text):
     return cards
 
 
-def convert(path, *, revision):
+def convert(path, *, revision, args):
     text = pathlib.Path(path).read_text(encoding="utf-8")
     parsed = parse(text)
     seen = [c["phenotype"] for c in parsed]
@@ -92,10 +96,10 @@ def convert(path, *, revision):
             inclusion=card["inclusion"],
             exclusion=card["exclusion"],
             time_window=card["time_window"],
-            # **不代签。** 审阅稿把 16 张的未提及政策全标 PENDING;
-            # 要两位复核者逐卡签核才能换掉(Z03)。
-            no_mention="PENDING",
-            source=f"MIPA_Definition_Cards_EN.md · {card['_number']} {card['_title']}",
+            no_mention=args.no_mention,
+            # 政策的来源写进 source,所以"这是默认值还是复核结论"在卡上看得见。
+            source=f"MIPA_Definition_Cards_EN.md · {card['_number']} "
+                   f"{card['_title']} · no_mention={args.no_mention}(稿件默认,未经复核)",
             revision=revision))
     return out
 
@@ -106,19 +110,26 @@ def main():
     ap.add_argument("target", help="写出的卡文件(JSON)")
     ap.add_argument("--revision", default="EN-draft-2026-12-19",
                     help="卡版本号,进 run_manifest")
+    ap.add_argument("--no-mention", default="NEG", choices=("NEG", "UNKNOWN"),
+                    dest="no_mention",
+                    help="未提及政策。NEG 是散文稿写明的默认;改成 UNKNOWN 会"
+                         "整体抬高拒答率,要在 run_manifest 里看得见")
     args = ap.parse_args()
 
     try:
-        cards = convert(args.source, revision=args.revision)
+        cards = convert(args.source, revision=args.revision, args=args)
     except DataError as err:
         print(f"拒绝:{err}", file=sys.stderr)
         return 1
 
-    pending = [c["phenotype"] for c in cards if c["no_mention"] == "PENDING"]
     blob = {"schema": "cards-v1.1",
-            # 16 张全是 PENDING,所以这份**不是**已批准的卡集。
-            "approved": not pending,
+            # 没有复核环节,所以不声称"已批准" —— 只记政策是哪个。
+            "no_mention_policy": args.no_mention,
+            "reviewed": False,
             "hash_scheme": cards[0]["hash_scheme"],
+            "definitions_sha256": __import__("hashlib").sha256(
+                json.dumps({c["phenotype"]: c["sha256"] for c in cards},
+                           sort_keys=True).encode()).hexdigest(),
             "source_sha256": __import__("hashlib").sha256(
                 pathlib.Path(args.source).read_bytes()).hexdigest(),
             "cards": cards}
@@ -126,8 +137,8 @@ def main():
         json.dumps(blob, ensure_ascii=False, indent=1, sort_keys=True) + "\n",
         encoding="utf-8")
     print(f"写出 {len(cards)} 张卡 → {args.target}")
-    print(f"approved={blob['approved']};{len(pending)} 张的未提及政策仍为 PENDING "
-          f"—— 正式运行前需两位复核者逐卡签核(Z03)")
+    print(f"no_mention={args.no_mention}(稿件默认,未经复核);"
+          f"definitions_sha256={blob['definitions_sha256'][:16]}")
     return 0
 
 

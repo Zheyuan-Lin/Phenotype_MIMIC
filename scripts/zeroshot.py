@@ -304,9 +304,6 @@ def main():
     rows = roster(root, args.split, patients=args.patients)
     print(f"{args.split}:{len(rows)} 份小结 × {len(PHENOTYPES)} 张卡 = "
           f"{len(rows) * len(PHENOTYPES)} 个任务")
-    if library.provisional():
-        print(f"注意:{len(library.provisional())} 张卡的未提及政策仍是 PENDING "
-              "—— 正式分区会被调度器拒绝(Z03)")
 
     if args.measure:
         out = measure(root, args.split, library, rows,

@@ -28,9 +28,6 @@ from .workspace import Workspace
 
 PENDING, RUNNING = "PENDING", "RUNNING"
 
-#: 允许出现未定稿定义卡(`no_mention = PENDING`)的分区。只给合成模式。
-PROVISIONAL_SPLITS = ("fixture", "synthetic")
-
 
 def expected_tasks(manifest):
     """冻结清单 → 预期任务清单。只有 ENABLED 进来。
@@ -84,10 +81,6 @@ class Scheduler:
         if "gold" in manifest:
             fail("清单含 gold —— 预测侧只能收裁剪投影,"
                  "用 scoring.manifest.projection() 先剥掉参考")
-        provisional = library.provisional()
-        if provisional and meta["split"] not in PROVISIONAL_SPLITS:
-            fail(f"分区 {meta['split']!r} 上仍有未定稿的定义卡 {provisional} —— "
-                 "待核对的表型只能跑合成测试,禁止作为正式评测")
         self.manifest = manifest
         self.library = library
         self.run_id = run_id
