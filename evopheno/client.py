@@ -70,6 +70,8 @@ def endpoint_from_env(alias):
     if not model or not route:
         raise ConfigBlocked(f"缺 {prefix}MODEL 或 {prefix}ROUTE —— 端点身份由受控环境注入")
     context = os.environ.get(prefix + "CONTEXT", "").strip()
+    if context and not context.isdigit():
+        raise ConfigBlocked(f"{prefix}CONTEXT 必须是整数,收到 {context!r}")
     hosts = tuple(h for h in os.environ.get("EVO_ALLOWED_HOSTS", "").split(",") if h)
     return Endpoint(alias=alias, model=model, base_url=route,
                     api=os.environ.get(prefix + "API", "chat").strip() or "chat",
@@ -128,7 +130,7 @@ class Client:
     Args:
         transport: `async (url, body, timeout) -> dict`。测试与干跑注入假端点。
         count_tokens: `async (endpoint, body) -> int`,按端点实际模板计数。
-            缺省走 vLLM 的 `/tokenize`。
+            缺省走 llama.cpp 的 `/apply-template` + `/tokenize`。
     """
 
     def __init__(self, endpoint, *, concurrency=8, timeout=300,
@@ -139,7 +141,7 @@ class Client:
         self.timeout = timeout
         self._sem = asyncio.Semaphore(concurrency)
         self._transport = transport or (lambda u, b, t: asyncio.to_thread(_post, u, b, t))
-        self._count = count_tokens or vllm_token_count
+        self._count = count_tokens or llamacpp_token_count
         self.in_flight = 0
         self.peak_in_flight = 0
 
@@ -199,17 +201,24 @@ class Client:
         return reply
 
 
-async def vllm_token_count(endpoint, body):
-    """vLLM `/tokenize` 按服务端实际聊天模板计数,含系统消息与历史。"""
-    payload = {"model": body["model"]}
-    payload.update({"messages": body["messages"]} if "messages" in body
-                   else {"prompt": body["prompt"]})
-    url = endpoint.base_url.rstrip("/") + "/tokenize"
+async def llamacpp_token_count(endpoint, body):
+    """llama.cpp:`/apply-template` 渲染服务端实际聊天模板,`/tokenize` 计数。
+
+    2026-12-19 在 BMI 三个端点上实测,与回执 `usage.prompt_tokens` 逐一相等。
+    """
+    root = endpoint.base_url.rstrip("/")
     try:
-        out = await asyncio.to_thread(_post, url, payload, 60)
-    except (urllib.error.URLError, OSError) as err:
+        if "messages" in body:
+            rendered = await asyncio.to_thread(
+                _post, root + "/apply-template", {"messages": body["messages"]}, 60)
+            prompt = rendered["prompt"]
+        else:
+            prompt = body["prompt"]
+        out = await asyncio.to_thread(
+            _post, root + "/tokenize", {"content": prompt, "add_special": True}, 60)
+    except (urllib.error.URLError, OSError, KeyError) as err:
         raise ConfigBlocked(f"无法按端点 tokenizer 计数:{err}") from err
-    count = out.get("count")
-    if not isinstance(count, int):
-        raise ConfigBlocked(f"/tokenize 没有返回 count:{str(out)[:120]}")
-    return count
+    tokens = out.get("tokens")
+    if not isinstance(tokens, list):
+        raise ConfigBlocked(f"/tokenize 没有返回 tokens:{str(out)[:120]}")
+    return len(tokens)

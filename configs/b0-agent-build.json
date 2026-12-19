@@ -6,7 +6,7 @@
  "parent_id": "Z-oss120-build",
  "change": "multi-turn loop with search and context tools; may submit directly",
  "skills": ["search_note", "read_context"],
- "decoding": {"temperature": 0.0, "max_tokens": 512},
+ "decoding": {"temperature": 0.0, "max_tokens": 1024},
  "budget": {"model_requests": 8, "tool_steps": 7, "input_tokens": 400000, "output_tokens": 4096},
  "concurrency": 8,
  "seed": 20261219

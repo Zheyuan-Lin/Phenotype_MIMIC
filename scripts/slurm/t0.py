@@ -11,8 +11,9 @@
 
 * `identity`  服务回的 model 与配置一致,且报告用量。
 * `envelope`  良构请求能拿到 `{"label": 0|1}`;记录代码围栏出现率。
-* `tokenize`  `/tokenize` 可用,能按实际模板计数。没有它就不能证明全文可达。
-* `context`   首中尾标记在上限之内全部可见;上限来自 EVO_<ALIAS>_CONTEXT。
+* `tokenize`  `/apply-template` + `/tokenize` 可用,且与回执 prompt_tokens 相等。
+* `context`   EVO_<ALIAS>_CONTEXT 等于服务 `/props` 的每槽 n_ctx;首中尾标记在
+              上限一半处全部可见。
 """
 
 import argparse
@@ -24,6 +25,7 @@ import os
 import pathlib
 import re
 import sys
+import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
@@ -36,11 +38,22 @@ FIELDS = ("alias", "model", "api", "status", "context_tokens", "tokenize",
 ASK = [{"role": "system", "content": 'Return {"label": 0}. No markdown, no other text.'},
        {"role": "user", "content": "synthetic probe"}]
 MARKS = ("HEADMARK7391", "MIDMARK4820", "TAILMARK6157")
+SENTENCE = "The patient was stable overnight and tolerated a regular diet. "
+#: gpt-oss 的推理内容也占输出 token,预留太少会在给出答案前被截断。
+MAX_TOKENS = 1024
 
 
-async def probe(client, out, rounds=5):
+def _get(url):
+    try:
+        with urllib.request.urlopen(url, timeout=30) as r:
+            return json.loads(r.read())
+    except (OSError, ValueError):
+        return None
+
+
+async def probe(client, out, props, rounds=5):
     ok = True
-    first = await client.send(ASK, max_tokens=32, decoding={"temperature": 0.0})
+    first = await client.send(ASK, max_tokens=MAX_TOKENS, decoding={"temperature": 0.0})
     out["usage_reported"] = "yes" if first.input_tokens is not None else "no"
     if first.error or parse_label(first.text) is None:
         out["note"] += f"; 合成探测未得到合法标签({first.error or first.text[:40]!r})"
@@ -48,19 +61,30 @@ async def probe(client, out, rounds=5):
 
     fenced = 0
     for _ in range(rounds):
-        reply = await client.send(ASK, max_tokens=32, decoding={"temperature": 0.0})
+        reply = await client.send(ASK, max_tokens=MAX_TOKENS, decoding={"temperature": 0.0})
         fenced += unfence(reply.text) != (reply.text or "").strip()
     out["fence_rate"] = f"{fenced}/{rounds}"
-    out["tokenize"] = "yes"
+    counted = first.prompt_tokens_counted
+    out["tokenize"] = "exact" if counted == first.input_tokens else \
+        f"mismatch {counted}≠{first.input_tokens}"
+    ok = ok and out["tokenize"] == "exact"
 
-    # 首中尾标记:填充到上限的一半,三个标记都必须被复述。
+    served = await asyncio.to_thread(props, client.endpoint.base_url.rstrip("/") + "/props")
+    n_ctx = (served or {}).get("default_generation_settings", {}).get("n_ctx")
+    if n_ctx != client.endpoint.context_tokens:
+        out["note"] += f"; 服务每槽 n_ctx={n_ctx},配置 {client.endpoint.context_tokens}"
+        ok = False
+
+    # 首中尾标记:用自然句填充到上限的一半(约 11 token/句),三个标记都必须被复述。
+    # 不用 "x x x" 这类退化填充:medgemma 在那种输入上会漏掉中间标记,测的是注意力
+    # 而不是上下文是否送达。
     limit = client.endpoint.context_tokens
-    filler = "x " * max(1, limit // 2)
+    filler = SENTENCE * max(1, limit // 2 // 11)
     half = len(filler) // 2
     user = f"{MARKS[0]} {filler[:half]} {MARKS[1]} {filler[half:]} {MARKS[2]}"
     reply = await client.send(
         [{"role": "system", "content": "Repeat the three marker tokens you see, space separated."},
-         {"role": "user", "content": user}], max_tokens=64)
+         {"role": "user", "content": user}], max_tokens=MAX_TOKENS)
     seen = [m for m in MARKS if m in (reply.text or "")]
     if len(seen) != 3:
         out["note"] += f"; 上限之内丢了标记 {sorted(set(MARKS) - set(seen))} —— 先查模板"
@@ -68,7 +92,7 @@ async def probe(client, out, rounds=5):
     return ok
 
 
-def run(alias, *, transport=None, count_tokens=None):
+def run(alias, *, transport=None, count_tokens=None, props=_get):
     out = dict.fromkeys(FIELDS, "")
     out.update(alias=alias, probed_at=datetime.date.today().isoformat(), note="")
     try:
@@ -77,7 +101,7 @@ def run(alias, *, transport=None, count_tokens=None):
                    context_tokens=str(endpoint.context_tokens or "UNKNOWN"))
         client = Client(endpoint, concurrency=1, transport=transport,
                         count_tokens=count_tokens)
-        ok = asyncio.run(probe(client, out))
+        ok = asyncio.run(probe(client, out, props))
     except DataError as err:
         out["note"] += f"; {err}"
         ok = False
@@ -97,13 +121,15 @@ def self_test(alias):
         text = body["messages"][-1]["content"]
         answer = (" ".join(re.findall(r"(?:HEAD|MID|TAIL)MARK\d+", text))
                   if "MARK" in text else '{"label": 0}')
-        return {"model": body["model"], "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        usage = {"prompt_tokens": len(json.dumps(body)) // 4, "completion_tokens": 1}
+        return {"model": body["model"], "usage": usage,
                 "choices": [{"message": {"content": answer}, "finish_reason": "stop"}]}
 
     async def count(endpoint, body):
         return len(json.dumps(body)) // 4
 
-    return run(alias, transport=fake, count_tokens=count)
+    return run(alias, transport=fake, count_tokens=count,
+               props=lambda url: {"default_generation_settings": {"n_ctx": 8192}})
 
 
 def main():
