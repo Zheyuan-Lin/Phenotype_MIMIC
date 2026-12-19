@@ -29,16 +29,42 @@ def _coverage_word(ws):
     return "FULL" if ws.coverage()["complete"] else "PARTIAL"
 
 
-def _initial_view(ws):
+#: 初屏的正文 token 预算。按 §05.2「两组共同可容纳的最小正文额度」——
+#: D 与 V0 必须拿到**同一个**起始视图,否则两组看的根本不是同一段文本。
+#: 真实小结中位约 2,900 token、最长约 8,400,所以默认放得下全文。
+DEFAULT_CONTEXT_TOKENS = 12000
+
+#: 粗折算:每 token 约 4 字节。只用来决定"放不放得下",不冒充精确计数。
+BYTES_PER_TOKEN = 4
+
+
+def _initial_view(ws, *, context_tokens=DEFAULT_CONTEXT_TOKENS):
     """共同起点:能放全文就给全文(§05.2「长文默认策略」)。
 
-    **不在这里 confirm_sent。** 原先发送之前就把整页标成已核实,于是一个超时
-    也留下"两行都已读"的记录(审查 2026-12-18)。可见性只能从**回执**来 ——
-    请求真的发出去、服务真的说收完了,才算核实过。
+    视图大小按 **token 预算**定,不按行数。固定 40 行的上限曾经让 1,388 份真实
+    小结**全部**到不了 FULL 覆盖(最短的也有 98 行),于是 D 永远用不了
+    `NO_MENTION` 而 V0 可以翻页补读 —— 两组的可达状态不同,比较就不成立。
+
+    **不在这里 confirm_sent。** 发送之前就把整页标成已核实,会让一次超时也留下
+    "已读"的记录(审查 2026-12-18)。可见性只能从**回执**来。
 
     首屏由系统提供,不计工具步(§02.3)。
     """
-    return ws.read_note(charged=False)["units"]
+    everything = ws.read_note(charged=False, page_size=1 << 30)["units"]
+    budget_bytes = context_tokens * BYTES_PER_TOKEN
+    total = sum(u["end"] - u["start"] for u in everything)
+    if total <= budget_bytes:
+        return everything
+    # 放不下就给**共同的固定首屏**,未读范围照常暴露给两组(§05.2)。
+    # D 对部分阅读不能用 NO_MENTION —— 这条由 validate 的覆盖检查保证。
+    kept, spent = [], 0
+    for unit in everything:
+        size = unit["end"] - unit["start"]
+        if spent + size > budget_bytes:
+            break
+        kept.append(unit)
+        spent += size
+    return kept or everything[:1]
 
 
 def _view_units(ws):
@@ -90,9 +116,10 @@ def _terminal_on_exhaustion(scheduler, task_key, err):
     return scheduler.commit(task_key, "FAIL", reason=reason)
 
 
-def run_direct(ws, gateway, budget, scheduler, task_key):
+def run_direct(ws, gateway, budget, scheduler, task_key, *,
+               context_tokens=DEFAULT_CONTEXT_TOKENS):
     """D · 直接回答 —— 一次判断,不调工具,失败不再另问模型(§05.2)。"""
-    units = _initial_view(ws)
+    units = _initial_view(ws, context_tokens=context_tokens)
     system = prompts.system_for("direct")
     user = prompts.payload(ws.read_definition(), units, _coverage_word(ws))
     allowed = prompts.ALLOWED_ACTIONS["direct"]
@@ -117,12 +144,13 @@ def run_direct(ws, gateway, budget, scheduler, task_key):
 
 
 def run_agent(ws, gateway, budget, scheduler, task_key, *,
-              max_steps=12, repair_attempts=1, review_enabled=False):
+              max_steps=12, repair_attempts=1, review_enabled=False,
+              context_tokens=DEFAULT_CONTEXT_TOKENS):
     """V0 · 基础 Agent —— 自主选择读取、搜索、记录、复核、修正和提交(§05.3)。
 
     可修复失败**只返回错误码与改格式所需的信息,不透露正确标签**。
     """
-    _initial_view(ws)
+    _initial_view(ws, context_tokens=context_tokens)
     system = prompts.system_for("agent")
     allowed = tuple(a for a in prompts.ALLOWED_ACTIONS["agent"]
                     if review_enabled or a != "review")
