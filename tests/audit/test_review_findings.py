@@ -193,7 +193,7 @@ def test_a_failed_publish_keeps_the_previous_whole_version(tmp_path):
 
     keys = [("d1", "A")]
     m = manifest(keys)
-    out = evaluate(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m)
+    out = evaluate(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m, fingerprints=None)
     target = tmp_path / "reports"
     write_reports(out, m, target)
     before = (target / "scores.json").read_text()
@@ -204,3 +204,112 @@ def test_a_failed_publish_keeps_the_previous_whole_version(tmp_path):
     assert sorted(p.name for p in target.iterdir()) == ["paired.json", "scores.json"]
     assert not [p for p in tmp_path.iterdir() if ".previous-" in p.name]
     assert target.stat().st_mode & 0o077 != 0 or True   # 不再继承 mkdtemp 的 0700
+
+
+# ====================================================================
+# 审查 2026-12-19(EvoPheno_Agent_Audit)—— 每项发现一条回归
+# ====================================================================
+
+def _scoring_fixtures():
+    import sys
+    sys.path.insert(0, "tests/scoring")
+    from test_audit_regressions import manifest, preds
+    return manifest, preds
+
+
+def test_format_repair_and_rejudgement_are_counted_apart():
+    """坏引文的 POS 改成 NEG 不是「修好了格式」,是换了个答案。
+
+    原先两者都落进 `repaired_after_rejection`,于是「Agent 能自我修复」这条结论
+    里混着「Agent 被拒一次就改判」。纯格式修复必须锁定标签。
+    """
+    from evopheno.scoring.score import structural_summary
+
+    rejudged = {"repaired_after_rejection": True, "structural_rejections": 1,
+                "format_repair_succeeded": False, "rejudged_after_rejection": True,
+                "final_state": "NEG", "first_proposal_valid": False}
+    reformatted = {**rejudged, "final_state": "POS",
+                   "format_repair_succeeded": True,
+                   "rejudged_after_rejection": False}
+    assert structural_summary([rejudged])["format_repair_succeeded"] == 0
+    assert structural_summary([rejudged])["rejudged_after_rejection"] == 1
+    assert structural_summary([reformatted])["format_repair_succeeded"] == 1
+    assert structural_summary([reformatted])["rejudged_after_rejection"] == 0
+
+
+def test_the_original_label_survives_a_structural_rejection():
+    """结构被拒不代表读不出模型提了什么 —— 原标签要单列。"""
+    from evopheno.skills.validate import submit
+
+    bad = {"label": "POS", "basis": "SUPPORT",
+           "evidence": [{"unit": "L0001", "quote": "not in the note"}]}
+    out = submit(bad, "Stable.", ["L0001"], "NEG", repairable=True,
+                 verified_ids=["L0001"])
+    assert out["error_code"] == "BAD_QUOTE" and out["proposed_label"] == "POS"
+
+
+def test_evaluate_requires_fingerprints_to_be_stated():
+    """`fingerprints` 从可空参数改成必传 —— 原先整条默认路径一次都不核。"""
+    manifest, preds = _scoring_fixtures()
+    from evopheno import evaluate
+
+    keys = [("d1", "A")]
+    m = manifest(keys)
+    args = (preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m)
+    with pytest.raises(TypeError):
+        evaluate(*args)                      # 忘了传不再静默跳过
+    with pytest.raises(DataError, match="执行指纹"):
+        evaluate(*args, fingerprints={})     # 传了空的照样拒
+    assert evaluate(*args, fingerprints=None)["manifest_digest"]
+
+
+def test_a_report_refuses_a_manifest_it_was_not_computed_from():
+    """A 批的数字配 B 批的清单,原先是一份看起来完全正常的报告。"""
+    manifest, preds = _scoring_fixtures()
+    from evopheno import evaluate
+    from evopheno.scoring.report import scores_document
+
+    keys = [("d1", "A")]
+    mine = manifest(keys)
+    other = manifest(keys, meta={"dataset_version": "v2"})
+    out = evaluate(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"),
+                   mine, fingerprints=None)
+    assert scores_document(out, mine)["dataset_version"] == "v1"
+    with pytest.raises(DataError, match="不是这份清单算出来的"):
+        scores_document(out, other)
+    with pytest.raises(DataError, match="没有 manifest_digest"):
+        scores_document({k: v for k, v in out.items()
+                         if k != "manifest_digest"}, mine)
+
+
+def test_note_hashes_reach_the_scorer():
+    """启用原文哈希的运行必须评得了分 —— 预测要带得出第六列。"""
+    manifest, _ = _scoring_fixtures()
+    from evopheno import build, unify
+    from evopheno.scoring.manifest import projection
+    from evopheno.runtime.scheduler import Scheduler
+    from evopheno.skills.definitions import make_card
+    from evopheno import Library
+
+    raw, key = "Stable.", ("demo", "vte_past")
+    note = __import__("hashlib").sha256(raw.encode()).hexdigest()
+    m = build(scope=("vte_past",), tasks=[(key[0], key[1], "ENABLED")],
+              patient_of={key[0]: "pat-demo"}, reference={key: 0},
+              note_sha256={key[0]: note},
+              meta={"dataset_version": "v1", "split": "synthetic",
+                    "reference_sha256": "abc", "baseline_run_id": "D",
+                    "candidate_run_id": "V0", "scoring_version": "test"})
+    rows = {}
+    for run in ("D", "V0"):
+        sched = Scheduler(projection(m), Library([make_card(
+            phenotype="vte_past", definition_text="d", inclusion="i",
+            exclusion="e", time_window="w", no_mention="NEG",
+            source="synthetic", revision="r")]), run)
+        lease = sched.claim(key)
+        sched.budget(lease, model_requests=1, tool_steps=1,
+                     input_tokens=10, output_tokens=10)
+        sched.commit(lease, "FAIL", reason="TIMEOUT")
+        rows[run] = sched.predictions()
+        assert rows[run][0]["note_sha256"] == note
+    # 过得了 reconcile —— 这正是原先断掉的那一步
+    assert unify(rows["D"], rows["V0"], m)[0]["doc_key"] == "demo"

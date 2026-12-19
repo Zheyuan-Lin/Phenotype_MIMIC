@@ -60,7 +60,10 @@ TOOL_SCHEMAS = {
     "read_note": {"unit_ids": "array", "cursor": "string"},
     "search_note": {"queries": "array", "cursor": "integer"},
     "read_context": {"anchor": "string", "radius": "integer"},
-    "record_evidence": {"unit": "string", "quote": "string", "role": "string"},
+    # `when` 与 `subject` 是 §03.2 明列的 S5 可选参数。上一轮加参数白名单时
+    # 漏了它们,于是合同允许的调用被当成越权拒绝(审查 2026-12-19)。
+    "record_evidence": {"unit": "string", "quote": "string", "role": "string",
+                        "when": "string", "subject": "string"},
     "review": {"question": "string", "evidence_ids": "array"},
     "submit": {"label": "string", "basis": "string", "evidence": "array"},
     "return_review": {"finding": "string", "evidence": "array"},
@@ -99,12 +102,17 @@ def render(api, system, user):
 
 def reply_text(body, api):
     """取最终可交付回复。**不把内部推理文本当成动作**(§04.3 第 3 步)。"""
-    choices = body.get("choices") or []
-    if not choices:
+    if not isinstance(body, dict):
+        fail(f"响应不是对象:{type(body).__name__}")
+    choices = body.get("choices")
+    if not isinstance(choices, list) or not choices:
         fail(f"响应里没有 choices:{str(body)[:120]}")
     first = choices[0]
+    if not isinstance(first, dict):
+        fail(f"choices[0] 不是对象:{type(first).__name__}")
     if api == "chat":
-        message = first.get("message") or {}
+        message = first.get("message")
+        message = message if isinstance(message, dict) else {}
         # 推理字段单列 —— gpt-oss 这类会把思考过程放在 reasoning/reasoning_content,
         # 把它当动作解析会让模型的草稿变成提交。
         return message.get("content") or "", message.get("reasoning_content") \

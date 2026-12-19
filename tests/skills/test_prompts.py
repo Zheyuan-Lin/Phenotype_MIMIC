@@ -49,7 +49,11 @@ def test_shared_block_is_prepended_to_every_role():
 
 def test_payload_is_one_json_object_of_pure_data():
     body = json.loads(prompts.payload(CARD, UNITS, "FULL"))
-    assert set(body) == {"definition", "lines", "verified_coverage"}
+    # §审查 2026-12-19:本次请求覆盖与此前已确认覆盖**分开说**
+    assert set(body) == {"definition", "lines", "request_coverage",
+                         "confirmed_coverage"}
+    assert body["request_coverage"] == "FULL"
+    assert body["confirmed_coverage"] == "NONE"       # 首轮必然没有确认
     assert set(body["definition"]) == {"phenotype", "definition_text", "inclusion",
                                        "exclusion", "time_window", "no_mention"}
     assert body["lines"] == [{"unit": "L0001", "text": "History of DVT."},
@@ -65,16 +69,33 @@ def test_payload_refuses_every_forbidden_key(key):
 
 
 def test_coverage_word_is_checked():
-    with pytest.raises(DataError, match="覆盖状态非法"):
+    with pytest.raises(DataError, match="本次请求覆盖状态非法"):
         prompts.payload(CARD, UNITS, "MAYBE")
+    with pytest.raises(DataError, match="已确认覆盖状态非法"):
+        prompts.payload(CARD, UNITS, "FULL", confirmed_coverage="MAYBE")
 
 
 def test_turn_notice_carries_runtime_facts_the_model_cannot_self_report():
+    """§06 末段:每轮另给工具名、**参数约束**、剩余额度和实际可见范围。
+
+    原先只列动作名称,JSON 模式下模型没有别处能看到参数(审查 2026-12-19)。
+    """
     notice = json.loads(prompts.turn_notice({"model_requests": 3}, ["L0001"],
-                                            ("submit",)))
-    assert notice == {"remaining_budget": {"model_requests": 3},
-                      "visible_units": ["L0001"],
-                      "allowed_actions": ["submit"]}
+                                            ("submit", "record_evidence")))
+    assert notice["remaining_budget"] == {"model_requests": 3}
+    assert notice["visible_units"] == ["L0001"]
+    assert set(notice["allowed_actions"]) == {"submit", "record_evidence"}
+    assert set(notice["allowed_actions"]["record_evidence"]["args"]) == {
+        "unit", "quote", "role", "when", "subject"}
+    assert "recorded_evidence" not in notice           # 没登记就不出现
+
+
+def test_turn_notice_replays_recorded_evidence_every_turn():
+    evidence = [{"evidence_id": "E0001", "unit": "L0001", "quote": "x",
+                 "role": "support", "when": None, "subject": None}]
+    notice = json.loads(prompts.turn_notice({}, ["L0001"], ("submit",),
+                                            evidence=evidence))
+    assert notice["recorded_evidence"] == evidence
 
 
 def test_direct_role_may_only_submit():

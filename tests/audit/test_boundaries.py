@@ -257,9 +257,9 @@ def test_depth_zero_rejects_review():
 
 def test_prompts_cannot_override_coverage():
     try:
-        value=prompts.payload(CARD,[],"PARTIAL",extra={"verified_coverage":"FULL"})
+        value=prompts.payload(CARD,[],"PARTIAL",extra={"request_coverage":"FULL"})
     except DataError: return
-    assert json.loads(value)["verified_coverage"]=="PARTIAL"
+    assert json.loads(value)["request_coverage"]=="PARTIAL"
 
 def test_tool_definition_does_not_expose_internal_card_fields():
     _,sent,_,_=run_case([reply(act("read_definition")),reply(act("submit",**POS))])

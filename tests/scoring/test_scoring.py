@@ -61,7 +61,7 @@ def inputs(case, rows=None):
 
 def run_case(case, rows=None):
     base, cand, manifest = inputs(case, rows)
-    return evaluate(base, cand, manifest)
+    return evaluate(base, cand, manifest, fingerprints=None)
 
 
 # ---------------------------------------------------------------- 正向场景
@@ -87,7 +87,7 @@ def test_self_comparison_is_zero(name):
     case = CASES[name]
     base, _, manifest = inputs(case)
     twin = [{**r, "run_id": manifest["meta"]["candidate_run_id"]} for r in base]
-    out = evaluate(base, twin, manifest)
+    out = evaluate(base, twin, manifest, fingerprints=None)
     p = out["paired"]
     assert (p["fixes"], p["harms"], p["net_binary"], p["net_all"]) == (0, 0, 0, 0)
     assert p["net_per_1000"] in (0.0, None)
@@ -173,7 +173,12 @@ def test_reports_round_trip(tmp_path):
             "paired.json.transition")
 
     for p in paths:
-        text = p.read_text()
+        # 摘要字段先摘掉:它们是不可逆哈希,十六进制随机包含短 doc_key(如 "d9")
+        # 不是泄漏,而逐字匹配分不出两者。
+        blob = json.loads(p.read_text())
+        for field in ("manifest_digest", "rows_digest", "reference_sha256"):
+            blob.pop(field, None)
+        text = json.dumps(blob, ensure_ascii=False)
         for leaked in [r["doc_key"] for r in case["rows"]] + \
                       [r["patient_key"] for r in case["rows"]]:
             assert leaked not in text, f"{p.name} 泄漏了逐例标识 {leaked}"

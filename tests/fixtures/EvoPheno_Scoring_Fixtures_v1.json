@@ -1,0 +1,2395 @@
+{
+  "spec": "EvoPheno-v1.0",
+  "data": "synthetic_only",
+  "stage": "scorer input after key reconciliation",
+  "tolerance_absolute": 1e-10,
+  "conventions": "Scope is declared per case. Gold null = missing. Undefined scores are null. All rates are fractions except pp and per_1000. Matrix C correct, E binary error, U unknown, X technical failure. Pooled f1 is micro, never macro. Patient IDs are scorer only.",
+  "cases": [
+    {
+      "name": "two_tasks",
+      "scope": [
+        "A",
+        "B"
+      ],
+      "rows": [
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "A",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d2",
+          "phenotype": "A",
+          "gold": 1,
+          "baseline": "NEG",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d3",
+          "phenotype": "A",
+          "gold": 1,
+          "baseline": "UNKNOWN",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d4",
+          "phenotype": "A",
+          "gold": 1,
+          "baseline": "FAIL",
+          "candidate": "UNKNOWN"
+        },
+        {
+          "patient_key": "p3",
+          "doc_key": "d5",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p3",
+          "doc_key": "d6",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "POS",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p4",
+          "doc_key": "d7",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "FAIL"
+        },
+        {
+          "patient_key": "p4",
+          "doc_key": "d8",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "UNKNOWN",
+          "candidate": "UNKNOWN"
+        },
+        {
+          "patient_key": "p5",
+          "doc_key": "d9",
+          "phenotype": "A",
+          "gold": 1,
+          "baseline": "NEG",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p5",
+          "doc_key": "d10",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p6",
+          "doc_key": "d11",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p6",
+          "doc_key": "d12",
+          "phenotype": "A",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "B",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d2",
+          "phenotype": "B",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d3",
+          "phenotype": "B",
+          "gold": 0,
+          "baseline": "POS",
+          "candidate": "UNKNOWN"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d4",
+          "phenotype": "B",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p3",
+          "doc_key": "d5",
+          "phenotype": "B",
+          "gold": 0,
+          "baseline": "UNKNOWN",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p3",
+          "doc_key": "d6",
+          "phenotype": "B",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p4",
+          "doc_key": "d7",
+          "phenotype": "B",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p4",
+          "doc_key": "d8",
+          "phenotype": "B",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p5",
+          "doc_key": "d9",
+          "phenotype": "B",
+          "gold": 1,
+          "baseline": "FAIL",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p5",
+          "doc_key": "d10",
+          "phenotype": "B",
+          "gold": 0,
+          "baseline": "POS",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p6",
+          "doc_key": "d11",
+          "phenotype": "B",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p6",
+          "doc_key": "d12",
+          "phenotype": "B",
+          "gold": null,
+          "baseline": "NEG",
+          "candidate": "FAIL"
+        }
+      ],
+      "expected": {
+        "n_keys": 24,
+        "patients": 6,
+        "by_phenotype": {
+          "A": {
+            "baseline": {
+              "tp": 2,
+              "fn": 2,
+              "u1": 1,
+              "x1": 1,
+              "fp": 1,
+              "tn": 4,
+              "u0": 1,
+              "x0": 0,
+              "n": 12,
+              "missing": 0,
+              "answered": 9,
+              "positive": 6,
+              "fn_star": 4,
+              "precision": 0.6666666666666666,
+              "recall": 0.3333333333333333,
+              "f1": 0.4444444444444444,
+              "accuracy_all": 0.5,
+              "coverage": 0.75,
+              "risk": 0.3333333333333333,
+              "unknown_rate": 0.16666666666666666,
+              "failure_rate": 0.08333333333333333,
+              "correct": 6
+            },
+            "candidate": {
+              "tp": 4,
+              "fn": 1,
+              "u1": 1,
+              "x1": 0,
+              "fp": 1,
+              "tn": 3,
+              "u0": 1,
+              "x0": 1,
+              "n": 12,
+              "missing": 0,
+              "answered": 9,
+              "positive": 6,
+              "fn_star": 2,
+              "precision": 0.8,
+              "recall": 0.6666666666666666,
+              "f1": 0.7272727272727273,
+              "accuracy_all": 0.5833333333333334,
+              "coverage": 0.75,
+              "risk": 0.2222222222222222,
+              "unknown_rate": 0.16666666666666666,
+              "failure_rate": 0.08333333333333333,
+              "correct": 7
+            }
+          },
+          "B": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 1,
+              "fp": 2,
+              "tn": 6,
+              "u0": 1,
+              "x0": 0,
+              "n": 11,
+              "missing": 1,
+              "answered": 9,
+              "positive": 2,
+              "fn_star": 1,
+              "precision": 0.3333333333333333,
+              "recall": 0.5,
+              "f1": 0.4,
+              "accuracy_all": 0.6363636363636364,
+              "coverage": 0.8181818181818182,
+              "risk": 0.2222222222222222,
+              "unknown_rate": 0.09090909090909091,
+              "failure_rate": 0.09090909090909091,
+              "correct": 7
+            },
+            "candidate": {
+              "tp": 2,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 8,
+              "u0": 1,
+              "x0": 0,
+              "n": 11,
+              "missing": 1,
+              "answered": 10,
+              "positive": 2,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 0.9090909090909091,
+              "coverage": 0.9090909090909091,
+              "risk": 0.0,
+              "unknown_rate": 0.09090909090909091,
+              "failure_rate": 0.0,
+              "correct": 10
+            }
+          }
+        },
+        "pooled": {
+          "baseline": {
+            "tp": 3,
+            "fn": 2,
+            "u1": 1,
+            "x1": 2,
+            "fp": 3,
+            "tn": 10,
+            "u0": 2,
+            "x0": 0,
+            "n": 23,
+            "missing": 1,
+            "answered": 18,
+            "positive": 8,
+            "fn_star": 5,
+            "precision": 0.5,
+            "recall": 0.375,
+            "f1": 0.42857142857142855,
+            "accuracy_all": 0.5652173913043478,
+            "coverage": 0.782608695652174,
+            "risk": 0.2777777777777778,
+            "unknown_rate": 0.13043478260869565,
+            "failure_rate": 0.08695652173913043,
+            "correct": 13
+          },
+          "candidate": {
+            "tp": 6,
+            "fn": 1,
+            "u1": 1,
+            "x1": 0,
+            "fp": 1,
+            "tn": 11,
+            "u0": 2,
+            "x0": 1,
+            "n": 23,
+            "missing": 1,
+            "answered": 19,
+            "positive": 8,
+            "fn_star": 2,
+            "precision": 0.8571428571428571,
+            "recall": 0.75,
+            "f1": 0.8,
+            "accuracy_all": 0.7391304347826086,
+            "coverage": 0.8260869565217391,
+            "risk": 0.10526315789473684,
+            "unknown_rate": 0.13043478260869565,
+            "failure_rate": 0.043478260869565216,
+            "correct": 17
+          }
+        },
+        "macro_f1": {
+          "baseline": 0.4222222222222222,
+          "candidate": 0.8636363636363636
+        },
+        "transition": {
+          "order": [
+            "C",
+            "E",
+            "U",
+            "X"
+          ],
+          "rows_baseline_columns_candidate": [
+            [
+              11,
+              1,
+              0,
+              1
+            ],
+            [
+              4,
+              0,
+              1,
+              0
+            ],
+            [
+              1,
+              1,
+              1,
+              0
+            ],
+            [
+              1,
+              0,
+              1,
+              0
+            ]
+          ]
+        },
+        "paired": {
+          "fixes": 4,
+          "harms": 1,
+          "net_binary": 3,
+          "net_all": 4,
+          "net_per_1000": 173.91304347826087,
+          "delta_macro_f1_pp": 44.141414141414145,
+          "joint_answered": 16,
+          "joint_risk_baseline": 0.25,
+          "joint_risk_candidate": 0.0625
+        }
+      }
+    },
+    {
+      "name": "abstention_trap",
+      "scope": [
+        "A"
+      ],
+      "rows": [
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "A",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d2",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "POS",
+          "candidate": "UNKNOWN"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d3",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d4",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        }
+      ],
+      "expected": {
+        "n_keys": 4,
+        "patients": 2,
+        "by_phenotype": {
+          "A": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 1,
+              "tn": 2,
+              "u0": 0,
+              "x0": 0,
+              "n": 4,
+              "missing": 0,
+              "answered": 4,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 0.5,
+              "recall": 1.0,
+              "f1": 0.6666666666666666,
+              "accuracy_all": 0.75,
+              "coverage": 1.0,
+              "risk": 0.25,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 3
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 2,
+              "u0": 1,
+              "x0": 0,
+              "n": 4,
+              "missing": 0,
+              "answered": 3,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 0.75,
+              "coverage": 0.75,
+              "risk": 0.0,
+              "unknown_rate": 0.25,
+              "failure_rate": 0.0,
+              "correct": 3
+            }
+          }
+        },
+        "pooled": {
+          "baseline": {
+            "tp": 1,
+            "fn": 0,
+            "u1": 0,
+            "x1": 0,
+            "fp": 1,
+            "tn": 2,
+            "u0": 0,
+            "x0": 0,
+            "n": 4,
+            "missing": 0,
+            "answered": 4,
+            "positive": 1,
+            "fn_star": 0,
+            "precision": 0.5,
+            "recall": 1.0,
+            "f1": 0.6666666666666666,
+            "accuracy_all": 0.75,
+            "coverage": 1.0,
+            "risk": 0.25,
+            "unknown_rate": 0.0,
+            "failure_rate": 0.0,
+            "correct": 3
+          },
+          "candidate": {
+            "tp": 1,
+            "fn": 0,
+            "u1": 0,
+            "x1": 0,
+            "fp": 0,
+            "tn": 2,
+            "u0": 1,
+            "x0": 0,
+            "n": 4,
+            "missing": 0,
+            "answered": 3,
+            "positive": 1,
+            "fn_star": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "accuracy_all": 0.75,
+            "coverage": 0.75,
+            "risk": 0.0,
+            "unknown_rate": 0.25,
+            "failure_rate": 0.0,
+            "correct": 3
+          }
+        },
+        "macro_f1": {
+          "baseline": 0.6666666666666666,
+          "candidate": 1.0
+        },
+        "transition": {
+          "order": [
+            "C",
+            "E",
+            "U",
+            "X"
+          ],
+          "rows_baseline_columns_candidate": [
+            [
+              3,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              1,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "paired": {
+          "fixes": 0,
+          "harms": 0,
+          "net_binary": 0,
+          "net_all": 0,
+          "net_per_1000": 0.0,
+          "delta_macro_f1_pp": 33.333333333333336,
+          "joint_answered": 3,
+          "joint_risk_baseline": 0.0,
+          "joint_risk_candidate": 0.0
+        }
+      }
+    },
+    {
+      "name": "zero_answers",
+      "scope": [
+        "A"
+      ],
+      "rows": [
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "A",
+          "gold": 1,
+          "baseline": "NEG",
+          "candidate": "UNKNOWN"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d2",
+          "phenotype": "A",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "FAIL"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d3",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "FAIL"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d4",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "POS",
+          "candidate": "UNKNOWN"
+        }
+      ],
+      "expected": {
+        "n_keys": 4,
+        "patients": 2,
+        "by_phenotype": {
+          "A": {
+            "baseline": {
+              "tp": 1,
+              "fn": 1,
+              "u1": 0,
+              "x1": 0,
+              "fp": 1,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 4,
+              "missing": 0,
+              "answered": 4,
+              "positive": 2,
+              "fn_star": 1,
+              "precision": 0.5,
+              "recall": 0.5,
+              "f1": 0.5,
+              "accuracy_all": 0.5,
+              "coverage": 1.0,
+              "risk": 0.5,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 0,
+              "fn": 0,
+              "u1": 1,
+              "x1": 1,
+              "fp": 0,
+              "tn": 0,
+              "u0": 1,
+              "x0": 1,
+              "n": 4,
+              "missing": 0,
+              "answered": 0,
+              "positive": 2,
+              "fn_star": 2,
+              "precision": null,
+              "recall": 0.0,
+              "f1": 0.0,
+              "accuracy_all": 0.0,
+              "coverage": 0.0,
+              "risk": null,
+              "unknown_rate": 0.5,
+              "failure_rate": 0.5,
+              "correct": 0
+            }
+          }
+        },
+        "pooled": {
+          "baseline": {
+            "tp": 1,
+            "fn": 1,
+            "u1": 0,
+            "x1": 0,
+            "fp": 1,
+            "tn": 1,
+            "u0": 0,
+            "x0": 0,
+            "n": 4,
+            "missing": 0,
+            "answered": 4,
+            "positive": 2,
+            "fn_star": 1,
+            "precision": 0.5,
+            "recall": 0.5,
+            "f1": 0.5,
+            "accuracy_all": 0.5,
+            "coverage": 1.0,
+            "risk": 0.5,
+            "unknown_rate": 0.0,
+            "failure_rate": 0.0,
+            "correct": 2
+          },
+          "candidate": {
+            "tp": 0,
+            "fn": 0,
+            "u1": 1,
+            "x1": 1,
+            "fp": 0,
+            "tn": 0,
+            "u0": 1,
+            "x0": 1,
+            "n": 4,
+            "missing": 0,
+            "answered": 0,
+            "positive": 2,
+            "fn_star": 2,
+            "precision": null,
+            "recall": 0.0,
+            "f1": 0.0,
+            "accuracy_all": 0.0,
+            "coverage": 0.0,
+            "risk": null,
+            "unknown_rate": 0.5,
+            "failure_rate": 0.5,
+            "correct": 0
+          }
+        },
+        "macro_f1": {
+          "baseline": 0.5,
+          "candidate": 0.0
+        },
+        "transition": {
+          "order": [
+            "C",
+            "E",
+            "U",
+            "X"
+          ],
+          "rows_baseline_columns_candidate": [
+            [
+              0,
+              0,
+              0,
+              2
+            ],
+            [
+              0,
+              0,
+              2,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "paired": {
+          "fixes": 0,
+          "harms": 0,
+          "net_binary": 0,
+          "net_all": -2,
+          "net_per_1000": -500.0,
+          "delta_macro_f1_pp": -50.0,
+          "joint_answered": 0,
+          "joint_risk_baseline": null,
+          "joint_risk_candidate": null
+        }
+      }
+    },
+    {
+      "name": "zero_positive",
+      "scope": [
+        "A"
+      ],
+      "rows": [
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d2",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d3",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d4",
+          "phenotype": "A",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "POS"
+        }
+      ],
+      "expected": {
+        "n_keys": 4,
+        "patients": 2,
+        "by_phenotype": {
+          "A": {
+            "baseline": {
+              "tp": 0,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 4,
+              "u0": 0,
+              "x0": 0,
+              "n": 4,
+              "missing": 0,
+              "answered": 4,
+              "positive": 0,
+              "fn_star": 0,
+              "precision": null,
+              "recall": null,
+              "f1": null,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 4
+            },
+            "candidate": {
+              "tp": 0,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 1,
+              "tn": 3,
+              "u0": 0,
+              "x0": 0,
+              "n": 4,
+              "missing": 0,
+              "answered": 4,
+              "positive": 0,
+              "fn_star": 0,
+              "precision": 0.0,
+              "recall": null,
+              "f1": 0.0,
+              "accuracy_all": 0.75,
+              "coverage": 1.0,
+              "risk": 0.25,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 3
+            }
+          }
+        },
+        "pooled": {
+          "baseline": {
+            "tp": 0,
+            "fn": 0,
+            "u1": 0,
+            "x1": 0,
+            "fp": 0,
+            "tn": 4,
+            "u0": 0,
+            "x0": 0,
+            "n": 4,
+            "missing": 0,
+            "answered": 4,
+            "positive": 0,
+            "fn_star": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy_all": 1.0,
+            "coverage": 1.0,
+            "risk": 0.0,
+            "unknown_rate": 0.0,
+            "failure_rate": 0.0,
+            "correct": 4
+          },
+          "candidate": {
+            "tp": 0,
+            "fn": 0,
+            "u1": 0,
+            "x1": 0,
+            "fp": 1,
+            "tn": 3,
+            "u0": 0,
+            "x0": 0,
+            "n": 4,
+            "missing": 0,
+            "answered": 4,
+            "positive": 0,
+            "fn_star": 0,
+            "precision": 0.0,
+            "recall": null,
+            "f1": 0.0,
+            "accuracy_all": 0.75,
+            "coverage": 1.0,
+            "risk": 0.25,
+            "unknown_rate": 0.0,
+            "failure_rate": 0.0,
+            "correct": 3
+          }
+        },
+        "macro_f1": {
+          "baseline": null,
+          "candidate": 0.0
+        },
+        "transition": {
+          "order": [
+            "C",
+            "E",
+            "U",
+            "X"
+          ],
+          "rows_baseline_columns_candidate": [
+            [
+              3,
+              1,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "paired": {
+          "fixes": 0,
+          "harms": 1,
+          "net_binary": -1,
+          "net_all": -1,
+          "net_per_1000": -250.0,
+          "delta_macro_f1_pp": null,
+          "joint_answered": 4,
+          "joint_risk_baseline": 0.0,
+          "joint_risk_candidate": 0.25
+        }
+      }
+    },
+    {
+      "name": "all_references_missing",
+      "scope": [
+        "A"
+      ],
+      "rows": [
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "A",
+          "gold": null,
+          "baseline": "POS",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d2",
+          "phenotype": "A",
+          "gold": null,
+          "baseline": "UNKNOWN",
+          "candidate": "FAIL"
+        }
+      ],
+      "expected": {
+        "n_keys": 2,
+        "patients": 1,
+        "by_phenotype": {
+          "A": {
+            "baseline": {
+              "tp": 0,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 0,
+              "u0": 0,
+              "x0": 0,
+              "n": 0,
+              "missing": 2,
+              "answered": 0,
+              "positive": 0,
+              "fn_star": 0,
+              "precision": null,
+              "recall": null,
+              "f1": null,
+              "accuracy_all": null,
+              "coverage": null,
+              "risk": null,
+              "unknown_rate": null,
+              "failure_rate": null,
+              "correct": 0
+            },
+            "candidate": {
+              "tp": 0,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 0,
+              "u0": 0,
+              "x0": 0,
+              "n": 0,
+              "missing": 2,
+              "answered": 0,
+              "positive": 0,
+              "fn_star": 0,
+              "precision": null,
+              "recall": null,
+              "f1": null,
+              "accuracy_all": null,
+              "coverage": null,
+              "risk": null,
+              "unknown_rate": null,
+              "failure_rate": null,
+              "correct": 0
+            }
+          }
+        },
+        "pooled": {
+          "baseline": {
+            "tp": 0,
+            "fn": 0,
+            "u1": 0,
+            "x1": 0,
+            "fp": 0,
+            "tn": 0,
+            "u0": 0,
+            "x0": 0,
+            "n": 0,
+            "missing": 2,
+            "answered": 0,
+            "positive": 0,
+            "fn_star": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy_all": null,
+            "coverage": null,
+            "risk": null,
+            "unknown_rate": null,
+            "failure_rate": null,
+            "correct": 0
+          },
+          "candidate": {
+            "tp": 0,
+            "fn": 0,
+            "u1": 0,
+            "x1": 0,
+            "fp": 0,
+            "tn": 0,
+            "u0": 0,
+            "x0": 0,
+            "n": 0,
+            "missing": 2,
+            "answered": 0,
+            "positive": 0,
+            "fn_star": 0,
+            "precision": null,
+            "recall": null,
+            "f1": null,
+            "accuracy_all": null,
+            "coverage": null,
+            "risk": null,
+            "unknown_rate": null,
+            "failure_rate": null,
+            "correct": 0
+          }
+        },
+        "macro_f1": {
+          "baseline": null,
+          "candidate": null
+        },
+        "transition": {
+          "order": [
+            "C",
+            "E",
+            "U",
+            "X"
+          ],
+          "rows_baseline_columns_candidate": [
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "paired": {
+          "fixes": 0,
+          "harms": 0,
+          "net_binary": 0,
+          "net_all": 0,
+          "net_per_1000": null,
+          "delta_macro_f1_pp": null,
+          "joint_answered": 0,
+          "joint_risk_baseline": null,
+          "joint_risk_candidate": null
+        }
+      }
+    },
+    {
+      "name": "unchanged_16",
+      "scope": [
+        "S01",
+        "S02",
+        "S03",
+        "S04",
+        "S05",
+        "S06",
+        "S07",
+        "S08",
+        "S09",
+        "S10",
+        "S11",
+        "S12",
+        "S13",
+        "S14",
+        "S15",
+        "S16"
+      ],
+      "rows": [
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S01",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S01",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S02",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S02",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S03",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S03",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S04",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S04",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S05",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S05",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S06",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S06",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S07",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S07",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S08",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S08",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S09",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S09",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S10",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S10",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S11",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S11",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S12",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S12",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S13",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S13",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S14",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S14",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S15",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S15",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        },
+        {
+          "patient_key": "p1",
+          "doc_key": "d1",
+          "phenotype": "S16",
+          "gold": 1,
+          "baseline": "POS",
+          "candidate": "POS"
+        },
+        {
+          "patient_key": "p2",
+          "doc_key": "d2",
+          "phenotype": "S16",
+          "gold": 0,
+          "baseline": "NEG",
+          "candidate": "NEG"
+        }
+      ],
+      "expected": {
+        "n_keys": 32,
+        "patients": 2,
+        "by_phenotype": {
+          "S01": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S02": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S03": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S04": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S05": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S06": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S07": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S08": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S09": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S10": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S11": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S12": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S13": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S14": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S15": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          },
+          "S16": {
+            "baseline": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            },
+            "candidate": {
+              "tp": 1,
+              "fn": 0,
+              "u1": 0,
+              "x1": 0,
+              "fp": 0,
+              "tn": 1,
+              "u0": 0,
+              "x0": 0,
+              "n": 2,
+              "missing": 0,
+              "answered": 2,
+              "positive": 1,
+              "fn_star": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0,
+              "accuracy_all": 1.0,
+              "coverage": 1.0,
+              "risk": 0.0,
+              "unknown_rate": 0.0,
+              "failure_rate": 0.0,
+              "correct": 2
+            }
+          }
+        },
+        "pooled": {
+          "baseline": {
+            "tp": 16,
+            "fn": 0,
+            "u1": 0,
+            "x1": 0,
+            "fp": 0,
+            "tn": 16,
+            "u0": 0,
+            "x0": 0,
+            "n": 32,
+            "missing": 0,
+            "answered": 32,
+            "positive": 16,
+            "fn_star": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "accuracy_all": 1.0,
+            "coverage": 1.0,
+            "risk": 0.0,
+            "unknown_rate": 0.0,
+            "failure_rate": 0.0,
+            "correct": 32
+          },
+          "candidate": {
+            "tp": 16,
+            "fn": 0,
+            "u1": 0,
+            "x1": 0,
+            "fp": 0,
+            "tn": 16,
+            "u0": 0,
+            "x0": 0,
+            "n": 32,
+            "missing": 0,
+            "answered": 32,
+            "positive": 16,
+            "fn_star": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "accuracy_all": 1.0,
+            "coverage": 1.0,
+            "risk": 0.0,
+            "unknown_rate": 0.0,
+            "failure_rate": 0.0,
+            "correct": 32
+          }
+        },
+        "macro_f1": {
+          "baseline": 1.0,
+          "candidate": 1.0
+        },
+        "transition": {
+          "order": [
+            "C",
+            "E",
+            "U",
+            "X"
+          ],
+          "rows_baseline_columns_candidate": [
+            [
+              32,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        "paired": {
+          "fixes": 0,
+          "harms": 0,
+          "net_binary": 0,
+          "net_all": 0,
+          "net_per_1000": 0.0,
+          "delta_macro_f1_pp": 0.0,
+          "joint_answered": 32,
+          "joint_risk_baseline": 0.0,
+          "joint_risk_candidate": 0.0
+        }
+      }
+    }
+  ],
+  "negative_checks": [
+    {
+      "case": "two_tasks",
+      "mutation": "duplicate candidate key A/d1",
+      "expect": "reject_before_scoring"
+    },
+    {
+      "case": "two_tasks",
+      "mutation": "remove candidate key B/d2",
+      "expect": "reject_before_scoring"
+    },
+    {
+      "case": "two_tasks",
+      "mutation": "add candidate key B/d13",
+      "expect": "reject_before_scoring"
+    },
+    {
+      "case": "two_tasks",
+      "mutation": "change candidate A/d3 to invalid status MAYBE",
+      "expect": "reject_before_scoring"
+    },
+    {
+      "case": "two_tasks",
+      "mutation": "replace candidate reference mask with different missing key",
+      "expect": "reject_before_scoring"
+    },
+    {
+      "case": "two_tasks",
+      "mutation": "change patient for A/d1 only",
+      "expect": "reject_before_scoring"
+    }
+  ]
+}

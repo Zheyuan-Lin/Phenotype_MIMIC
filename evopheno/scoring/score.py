@@ -188,7 +188,10 @@ def completeness(rows, manifest, run):
             unknown_or_fail[row["doc_key"]] += 1
 
     enabled_per_doc = manifest["enabled_per_doc"]
-    full = max(enabled_per_doc.values())
+    # **「全部启用」按冻结范围判,不按本批最大值**。原先用 max(enabled_per_doc)
+    # 当分母:两份文书各只启用了不同的一项时,最大值是 1,于是两份都算"答齐"
+    # 并报 2/2 完整(审查 2026-12-19)。清单自己有洞时这个口径会虚高。
+    full = len(manifest["scope"])
     full_docs = [d for d, n in enabled_per_doc.items() if n == full]
     complete = [d for d in full_docs if answered_per_doc[d] == full]
 
@@ -203,7 +206,9 @@ def completeness(rows, manifest, run):
         "label_fill_rate": ratio(sum(answered_per_doc.values()), k),
         "unknown_over_k": ratio(states["UNKNOWN"], k),
         "fail_over_k": ratio(states["FAIL"], k),
+        "scope_size": full,
         "fully_enabled_notes": len(full_docs),
+        "partially_enabled_notes": len(enabled_per_doc) - len(full_docs),
         "complete_notes": len(complete),
         "complete_note_rate": ratio(len(complete), len(full_docs)),
         "incomplete_patients": len(incomplete_patients),
@@ -232,6 +237,8 @@ def structural_summary(audit_rows):
     first_valid = sum(1 for r in rows if r.get("first_proposal_valid"))
     rejected = sum(1 for r in rows if r.get("structural_rejections"))
     repaired = sum(1 for r in rows if r.get("repaired_after_rejection"))
+    format_only = sum(1 for r in rows if r.get("format_repair_succeeded"))
+    rejudged = sum(1 for r in rows if r.get("rejudged_after_rejection"))
     contract_fail = sum(1 for r in rows if r["final_state"] == "FAIL"
                         and r.get("stop_reason") in CONTRACT_ERRORS)
     technical_fail = sum(1 for r in rows if r["final_state"] == "FAIL"
@@ -244,6 +251,9 @@ def structural_summary(audit_rows):
         "tasks_with_structural_rejection": rejected,
         "structural_rejection_rate": ratio(rejected, total),
         "repaired_after_rejection": repaired,
+        # 改格式与重新判断分开 —— 合起来报会把「换了个答案」说成「修好了格式」
+        "format_repair_succeeded": format_only,
+        "rejudged_after_rejection": rejudged,
         "repair_rate": ratio(repaired, rejected),
         "terminal_contract_failures": contract_fail,
         "terminal_technical_failures": technical_fail,

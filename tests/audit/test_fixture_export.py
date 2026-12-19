@@ -26,7 +26,10 @@ def test_commit_and_export(c):
         assert result["terminal"]
         sched.commit(lease,result["final_state"],reason=result["error_code"])
     assert sched.outstanding()==[]
+    # 清单声明了原文哈希,所以预测多带第六列 —— 没有它,启用哈希核验的受控运行
+    # 跑得完却评不了分(审查 2026-12-19)。
     assert sched.predictions()==[dict(run_id="V0",split="synthetic",doc_key=KEY[0],
-                                    phenotype=KEY[1],final_state=c["expected_final"])]
+                                    phenotype=KEY[1],final_state=c["expected_final"],
+                                    note_sha256=c["sha256"])]
     audit=sched.audit_rows()
     assert len(audit)==1 and (audit[0]["stop_reason"] or "OK")==c["reason"]

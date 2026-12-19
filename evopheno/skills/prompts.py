@@ -34,6 +34,12 @@ For NEG use EXCLUDE with at least one citation, or NO_MENTION with empty
 evidence only if the policy is NEG and the complete note was verified.
 For UNKNOWN use CONFLICT with two distinct citations or INSUFFICIENT with
 zero or more citations. Use UNKNOWN only for unresolved evidence.
+request_coverage says what this message carries. confirmed_coverage says what
+the service has already confirmed it received intact, and is NONE on the first
+message. Judge from what you can read now; NO_MENTION is accepted only when the
+service confirms the whole note arrived, so propose it when request_coverage is
+FULL and the policy allows it, and the runtime will reject it if that
+confirmation never arrives.
 Do not emit FAIL. Do not give clinical advice or private reasoning.
 A proposal has exactly three fields: label, basis, evidence.
 Evidence is a list of objects containing exactly unit and quote."""
@@ -68,6 +74,28 @@ ALLOWED_ACTIONS = {
                "return_review"),
 }
 
+#: 每个动作的参数与取值,给 JSON 模式的模型看(§06 末段:「模型每轮另收工具名、
+#: 参数约束、剩余额度和实际可见范围」)。原先 turn_notice 只列名称,模型要靠猜
+#: 参数(审查 2026-12-19)。原生工具模式由适配器用等价签名替换。
+TOOL_ARGUMENTS = {
+    "read_definition": {},
+    "read_note": {"unit_ids": "array of unit ids, omit for everything",
+                  "cursor": "unit id from a previous page"},
+    "search_note": {"queries": "array of non-empty literal terms",
+                    "cursor": "integer offset from a previous page"},
+    "read_context": {"anchor": "unit id", "radius": "non-negative integer"},
+    "record_evidence": {"unit": "unit id", "quote": "verbatim text from that unit",
+                        "role": "support | exclude | uncertain",
+                        "when": "optional time attribution",
+                        "subject": "optional subject attribution"},
+    "review": {"question": "one specific question",
+               "evidence_ids": "array of recorded evidence ids"},
+    "submit": {"label": "POS | NEG | UNKNOWN", "basis": "see the shared rules",
+               "evidence": "array of {unit, quote}"},
+    "return_review": {"finding": "SUPPORT | EXCLUDE | CONFLICT | INSUFFICIENT",
+                      "evidence": "array of {unit, quote}"},
+}
+
 #: 载荷里**绝不允许**出现的键。发给模型的消息不含患者键、运行组、参考或分区
 #: (§04.2)。这张表是硬失败而不是过滤 —— 悄悄删掉只会让下次再犯。
 FORBIDDEN_PAYLOAD_KEYS = frozenset({
@@ -82,16 +110,32 @@ def system_for(role):
     return f"{SHARED_V1}\n\n{ROLES[role]}"
 
 
-def payload(card, units, verified_coverage, *, extra=None):
+def payload(card, units, request_coverage, *, extra=None, confirmed_coverage=None):
     """把当前任务编码成**一个** JSON 对象。正文永远是数据。
+
+    **两种覆盖分开说**(审查 2026-12-19):
+
+    * `request_coverage` —— **本次请求实际带了什么**。它在发送前就知道。
+    * `confirmed_coverage` —— 此前已由网关确认送达且未截断的范围。首轮必然是
+      `NONE`,因为确认只能来自回执。
+
+    原先只给一个 `verified_coverage`,填的是「此前已确认」。于是 D 只有一轮、
+    发送前确认集必然为空,载荷永远写 PARTIAL,模型永远不敢用 NO_MENTION;
+    V0 多一轮就看到 FULL。**同一条决策规则在两条臂上给出不同答案** —— 这是
+    同一个不对称的第三次出现,前两次我都修在了视图大小上,没修到这里。
 
     Args:
         card: 定义卡。只取模型该看的字段 —— 来源与版本不进载荷。
-        units: 带行号的可见行。
-        verified_coverage: `FULL` 或 `PARTIAL`。§03.3:空集合永远不是 FULL。
+        units: 本次请求携带的带行号的行。
+        request_coverage: `FULL` 或 `PARTIAL` —— 本次请求是否带了全部非空行。
+        confirmed_coverage: `FULL` / `PARTIAL` / `NONE`,默认 `NONE`。
     """
-    if verified_coverage not in ("FULL", "PARTIAL"):
-        fail(f"覆盖状态非法:{verified_coverage!r},只允许 FULL 或 PARTIAL")
+    if request_coverage not in ("FULL", "PARTIAL"):
+        fail(f"本次请求覆盖状态非法:{request_coverage!r},只允许 FULL 或 PARTIAL")
+    if confirmed_coverage is None:
+        confirmed_coverage = "NONE"
+    if confirmed_coverage not in ("FULL", "PARTIAL", "NONE"):
+        fail(f"已确认覆盖状态非法:{confirmed_coverage!r}")
     body = {
         "definition": {"phenotype": card["phenotype"],
                        "definition_text": card["definition_text"],
@@ -100,7 +144,8 @@ def payload(card, units, verified_coverage, *, extra=None):
                        "time_window": card["time_window"],
                        "no_mention": card["no_mention"]},
         "lines": [{"unit": u["id"], "text": u["text"]} for u in units],
-        "verified_coverage": verified_coverage,
+        "request_coverage": request_coverage,
+        "confirmed_coverage": confirmed_coverage,
     }
     if extra:
         leaked = sorted(set(extra) & FORBIDDEN_PAYLOAD_KEYS)
@@ -117,15 +162,25 @@ def payload(card, units, verified_coverage, *, extra=None):
                       separators=(",", ":"))
 
 
-def turn_notice(remaining, visible_ids, allowed_actions):
-    """每轮另给的运行时信息:剩余额度、实际可见范围、可用动作(§06 末段)。
+def turn_notice(remaining, visible_ids, allowed_actions, *, evidence=None):
+    """每轮另给的运行时信息:剩余额度、实际可见范围、可用动作、**已登记的证据**。
 
     模型**不能自报**这些,所以它们由运行时拼在载荷之后,而不是让模型声明。
+
+    `evidence` 每轮重新呈现 —— 原先登记过的 E0001 只在那一轮的观察里出现一次,
+    之后就从提示里消失了(审查 2026-12-19)。动作的参数、枚举与失败语义也在这里
+    给出,JSON 模式下模型没有别处可以看到它们。
     """
-    return json.dumps({"remaining_budget": dict(remaining),
-                       "visible_units": list(visible_ids),
-                       "allowed_actions": list(allowed_actions)},
-                      ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    actions = {name: {"args": dict(TOOL_ARGUMENTS.get(name, {})),
+                      "on_error": "returns a validation_error code; correct and retry"}
+               for name in allowed_actions}
+    body = {"remaining_budget": dict(remaining),
+            "visible_units": list(visible_ids),
+            "allowed_actions": actions}
+    if evidence:
+        body["recorded_evidence"] = list(evidence)
+    return json.dumps(body, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"))
 
 
 #: **批准的模板摘要。** 改动 shared/角色模板/动作白名单都会让它变 ——
@@ -133,7 +188,7 @@ def turn_notice(remaining, visible_ids, allowed_actions):
 #:
 #: 原先测试只比两次调用 `registry_digest()` 自身,那等于什么都没查:模板被改了
 #: 两次调用仍然相等(审查 2026-12-18 第 4 条)。钉死一个常量才有意义。
-APPROVED_DIGEST = "c938cb0e14672424"
+APPROVED_DIGEST = "f05119a7c399998b"
 
 
 def check_registry():

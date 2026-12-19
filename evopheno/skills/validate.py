@@ -168,11 +168,16 @@ def submit(proposal, raw, visible_ids, no_mention="NEG", repairable=True,
     """
     state, code, spans = validate(proposal, raw, visible_ids, no_mention,
                                   verified_ids=verified_ids)
+    # 模型**提了什么标签**,与它合不合格无关。结构被拒时标签仍可能读得出来 ——
+    # 拿它来区分「改格式」和「重新判断」(审查 2026-12-19)。
+    label = proposal.get("label") if isinstance(proposal, dict) else None
+    if not isinstance(label, str):
+        label = None
     if code is None:
         return {"final_state": state, "outcome": state, "error_code": None,
-                "evidence": spans, "terminal": True}
+                "evidence": spans, "terminal": True, "proposed_label": label}
     if repairable:
         return {"final_state": None, "outcome": code, "error_code": code,
-                "evidence": [], "terminal": False}
+                "evidence": [], "terminal": False, "proposed_label": label}
     return {"final_state": "FAIL", "outcome": "FAIL", "error_code": code,
-            "evidence": [], "terminal": True}
+            "evidence": [], "terminal": True, "proposed_label": label}

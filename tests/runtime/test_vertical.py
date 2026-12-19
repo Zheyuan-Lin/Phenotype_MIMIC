@@ -19,8 +19,11 @@ from evopheno.runtime.budget import Budget
 from evopheno.runtime.gateway import Endpoint, Gateway, Generation
 from evopheno.runtime.loop import run_agent, run_direct
 
-TRACE = fixture_path.ROOT / "docs" / "EvoPheno_Design_v1.1" / "examples" / "trace.json"
-if not TRACE.is_file():
+TRACE = next((p for p in (
+    fixture_path.ROOT / "docs" / "EvoPheno_Design_v1.1" / "examples" / "trace.json",
+    fixture_path.ROOT / "tests" / "fixtures" / "examples" / "trace.json")
+    if p.is_file()), None)
+if TRACE is None:
     pytest.skip("找不到 examples/trace.json(docs/ 已被 gitignore)",
                 allow_module_level=True)
 

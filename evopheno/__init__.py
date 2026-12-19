@@ -31,8 +31,9 @@ _HOMES = {
                 "summarise", "macro_f1", "completeness", "patient_support",
                 "check_identities", "unestimable", "structural_summary",
                 "paired", "by_phenotype",
-                "transition", "check_margins", "write_reports",
+                "transition", "check_margins", "bind", "write_reports",
                 "scores_document", "paired_document", "evaluate",
+                "manifest_digest",
                 "paired_bootstrap", "verify_resources"),
 }
 _WHERE = {name: sub for sub, names in _HOMES.items() for name in names}

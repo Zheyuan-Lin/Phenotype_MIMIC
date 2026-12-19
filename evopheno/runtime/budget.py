@@ -67,6 +67,9 @@ class Budget:
         self.deadline_ms = deadline_ms
         self.used = dict.fromkeys(BUDGET_FIELDS, 0)
         self.reserved = dict.fromkeys(BUDGET_FIELDS, 0)
+        #: 实际超出上限的量。服务报回来的用量可以超过预留 —— 那是事实,
+        #: 要记下来并让报告看见,而不是把余额算成负数了事。
+        self.overspent = dict.fromkeys(BUDGET_FIELDS, 0)
         self._lock = threading.Lock()
 
     # ------------------------------------------------------------ 核算
@@ -76,10 +79,21 @@ class Budget:
             return self.caps[field] - self.used[field] - self.reserved[field]
 
     def remaining(self):
-        """给模型看的剩余额度(§05.3「使用运行时显示的剩余额度」)。"""
+        """给模型看的剩余额度(§05.3「使用运行时显示的剩余额度」)。
+
+        **不返回负数** —— 给模型看的是「还能花多少」,超支的事实另记在
+        `overspent` 里,由报告呈现,不混进这个数。
+        """
         with self._lock:
-            return {f: self.caps[f] - self.used[f] - self.reserved[f]
+            return {f: max(0, self.caps[f] - self.used[f] - self.reserved[f])
                     for f in BUDGET_FIELDS}
+
+    def accounting(self):
+        """给审计看的全量账:上限、已用、预留、超支。"""
+        with self._lock:
+            return {"caps": dict(self.caps), "used": dict(self.used),
+                    "reserved": dict(self.reserved),
+                    "overspent": {f: v for f, v in self.overspent.items() if v}}
 
     def _take_all(self, wants, bucket):
         """**一次性**占用多项额度。任一项不够就一项都不占。
@@ -161,6 +175,12 @@ class _Ticket:
                 self._budget.reserved[field] -= self._held[field]
                 self._budget.used[field] += spent
                 self._held[field] = 0
+                # **实际超支保留原值并标记**,不截平(审查 2026-12-19:上限 10、
+                # 预留 8、实耗 20,余额被算成 −10 却无人知道)。服务真花了多少就是
+                # 多少,把它压回上限等于把超支藏起来。
+                if self._budget.used[field] > self._budget.caps[field]:
+                    self._budget.overspent[field] = (
+                        self._budget.used[field] - self._budget.caps[field])
             self._done = True
 
     def cancel(self):

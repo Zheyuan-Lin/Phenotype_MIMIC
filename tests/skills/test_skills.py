@@ -185,7 +185,9 @@ def test_submit_returns_repairable_errors_to_the_agent():
     args = (case["mock_output"], case["raw_note"], case["visible_ids"], NO_MENTION)
     assert submit(*args, repairable=True, verified_ids=case["visible_ids"]) == {
         "final_state": None, "outcome": "BAD_QUOTE", "error_code": "BAD_QUOTE",
-        "evidence": [], "terminal": False}
+        "evidence": [], "terminal": False,
+        # 提案标签照样回传 —— 结构被拒不代表读不出模型提了什么(审查 2026-12-19)
+        "proposed_label": "POS"}
     last = submit(*args, repairable=False, verified_ids=case["visible_ids"])
     assert last["terminal"] is True
     assert (last["final_state"], last["error_code"]) == ("FAIL", "BAD_QUOTE")

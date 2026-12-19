@@ -18,6 +18,7 @@ import shutil
 import tempfile
 
 from ..contract import fail
+from .manifest import manifest_digest
 from .score import unestimable
 
 SPEC = "EvoPheno-v1.0"
@@ -43,11 +44,34 @@ def _resource_change(raw):
     return dict(raw)
 
 
+def bind(out, manifest):
+    """给手工组装的结果盖上清单摘要,返回新字典。
+
+    `score()` 与 `paired()` 都只看 rows,见不到清单,所以自己拼这两步的调用方
+    必须**明说**「这些数出自这份清单」才能出报告 —— 这正是报告端要核的那句话。
+    走 `evaluate()` 的不需要它:摘要已经盖好了。
+    """
+    return {**out, "manifest_digest": manifest_digest(manifest)}
+
+
 def _binding(manifest, out):
-    """版本绑定 —— 报告要能回答"这个数是哪一批、按哪版参考算的"。"""
+    """版本绑定 —— 报告要能回答"这个数是哪一批、按哪版参考算的"。
+
+    **先核清单摘要再写绑定。** 原先这里只是照抄传入清单的 meta,于是把 A 批的
+    数字配 B 批的清单写出去是一份看起来完全正常的报告(审查 2026-12-19)。
+    """
     meta = manifest["meta"]
+    computed = out.get("manifest_digest")
+    actual = manifest_digest(manifest)
+    if computed is None:
+        fail("结果里没有 manifest_digest —— 请用 scoring.evaluate() 算,"
+             "报告不能挂在来源不明的数字上")
+    if computed != actual:
+        fail(f"这些数不是这份清单算出来的:结果记的是 {computed},"
+             f"传入清单是 {actual} —— 换批、换数据版本或换参考快照都会这样")
     return {
         "spec": SPEC,
+        "manifest_digest": actual,
         "scoring_version": meta["scoring_version"],
         "dataset_version": meta["dataset_version"],
         "split": meta["split"],

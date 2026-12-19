@@ -12,6 +12,9 @@
 参考由本清单从受控参考表统一关联,并绑定版本摘要 —— 只比较缺失总数发现不了错位。
 """
 
+import hashlib
+import json
+
 from ..contract import (GOLD_VALUES, TASK_STATES, check_split, fail)
 
 #: 清单必须声明的版本绑定。缺一不可 —— 报告要能回答"这个数是哪一批算的"。
@@ -25,6 +28,27 @@ REQUIRED_META = ("dataset_version", "split", "reference_sha256",
 PAIRED_FINGERPRINT = ("definitions_sha256", "prompts_digest", "model_fingerprint")
 
 PREDICTION_FIELDS = ("run_id", "split", "doc_key", "phenotype", "final_state")
+
+
+def manifest_digest(manifest):
+    """清单身份摘要 —— 报告据此确认「这些数就是这份清单算出来的」。
+
+    覆盖分母的全部来源:范围、启用键集、停用键集、K、参考快照与版本绑定。
+    换一份清单来写报告,摘要就对不上(审查 2026-12-19:`scores_document(outA,
+    manifestB)` 原先会把 B 的数据版本盖在 A 的数字上)。
+    """
+    meta = manifest["meta"]
+    payload = {
+        "scope": sorted(manifest["scope"]),
+        "keys": sorted("|".join(k) for k in manifest["keys"]),
+        "disabled": sorted("|".join(k) for k in manifest["disabled"]),
+        "k": manifest["k"],
+        "note_sha256": manifest.get("note_sha256"),
+        "meta": {k: meta[k] for k in REQUIRED_META},
+    }
+    blob = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
 def _identifier(value, what):
@@ -113,14 +137,33 @@ def build(*, scope, tasks, patient_of, reference, meta, note_sha256=None):
                                 for d in owners}}
 
 
+#: 预测侧**允许看到**的清单字段。白名单而不是黑名单 —— 只剔除 gold 的话,
+#: `patient_of` 和 `meta` 还是同一个对象,预测进程既拿得到跨文书的患者关联,
+#: 也能反向改评估元数据(审查 2026-12-19)。
+PREDICTOR_FIELDS = ("scope", "keys", "disabled", "k", "note_sha256",
+                    "enabled_per_doc", "fingerprint")
+
+#: 预测侧可以看到的 meta 子集。参考摘要与运行号是配置,不是答案;
+#: 但 split 之外的评估元数据没有理由下发。
+PREDICTOR_META = ("dataset_version", "split", "baseline_run_id",
+                  "candidate_run_id", "scoring_version", "reference_sha256")
+
+
 def projection(manifest):
-    """给**预测侧**的裁剪投影 —— 不含金标(§01.2)。
+    """给**预测侧**的裁剪投影 —— 白名单 + 深拷贝(§01.2)。
 
     「传给 Scheduler 的清单必须是裁剪后的投影。不要把含金标的完整 manifest 传入
-    后只靠不访问某个键隔离。」原先 Scheduler 直接收全量清单,`manifest['gold']`
-    就在它手里 —— 能证明的只是代码里没有显式读取,不是结构上读不到。
+    后只靠不访问某个键隔离。」所以:金标不在;患者映射不在;其余字段是**副本**,
+    改不到评估侧的对象。
     """
-    return {k: v for k, v in manifest.items() if k != "gold"}
+    import copy
+    trimmed = {k: copy.deepcopy(manifest[k]) for k in PREDICTOR_FIELDS
+               if k in manifest}
+    meta = manifest.get("meta") or {}
+    trimmed["meta"] = {k: meta[k] for k in PREDICTOR_META if k in meta}
+    # 调度器要按 doc_key 找正文,但不需要知道那是哪位患者。
+    trimmed["patient_of"] = {d: None for d in (manifest.get("patient_of") or {})}
+    return trimmed
 
 
 def from_rows(rows, scope, meta=None):

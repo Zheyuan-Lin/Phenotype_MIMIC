@@ -1,0 +1,155 @@
+{
+  "synthetic": true,
+  "format": "illustrative ordered actions, not production events",
+  "task": {
+    "doc_key": "demo01",
+    "phenotype": "vte_past"
+  },
+  "raw": "History of DVT.\r\n\r\nNo acute DVT.",
+  "definition": "Synthetic exercise only. Identify a documented prior DVT.",
+  "verified_span": [
+    0,
+    15
+  ],
+  "valid_proposal": {
+    "label": "POS",
+    "basis": "SUPPORT",
+    "evidence": [
+      {
+        "unit": "L0001",
+        "quote": "History of DVT."
+      }
+    ]
+  },
+  "bad_proposal": {
+    "label": "POS",
+    "basis": "SUPPORT",
+    "evidence": [
+      {
+        "unit": "L0003",
+        "quote": "History of DVT."
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "arm": "D",
+      "events": [
+        {
+          "seq": 1,
+          "kind": "send",
+          "outcome": "direct"
+        },
+        {
+          "seq": 2,
+          "kind": "submit",
+          "outcome": "POS"
+        }
+      ],
+      "expected": {
+        "task_count": 1,
+        "actual_requests": 1,
+        "terminal_rows": 1,
+        "projection": {
+          "run_id": "D",
+          "split": "synthetic",
+          "doc_key": "demo01",
+          "phenotype": "vte_past",
+          "final_state": "POS"
+        },
+        "reason": null
+      }
+    },
+    {
+      "arm": "V0",
+      "events": [
+        {
+          "seq": 1,
+          "kind": "send",
+          "outcome": "search_note"
+        },
+        {
+          "seq": 2,
+          "kind": "tool",
+          "outcome": "search_note"
+        },
+        {
+          "seq": 3,
+          "kind": "send",
+          "outcome": "read_context"
+        },
+        {
+          "seq": 4,
+          "kind": "tool",
+          "outcome": "read_context"
+        },
+        {
+          "seq": 5,
+          "kind": "send",
+          "outcome": "bad_proposal"
+        },
+        {
+          "seq": 6,
+          "kind": "reject",
+          "outcome": "BAD_QUOTE"
+        },
+        {
+          "seq": 7,
+          "kind": "send",
+          "outcome": "valid_proposal"
+        },
+        {
+          "seq": 8,
+          "kind": "submit",
+          "outcome": "POS"
+        }
+      ],
+      "expected": {
+        "task_count": 1,
+        "actual_requests": 4,
+        "terminal_rows": 1,
+        "projection": {
+          "run_id": "V0",
+          "split": "synthetic",
+          "doc_key": "demo01",
+          "phenotype": "vte_past",
+          "final_state": "POS"
+        },
+        "reason": null
+      }
+    },
+    {
+      "arm": "V0",
+      "events": [
+        {
+          "seq": 1,
+          "kind": "send",
+          "outcome": "bad_proposal"
+        },
+        {
+          "seq": 2,
+          "kind": "reject",
+          "outcome": "BAD_QUOTE"
+        },
+        {
+          "seq": 3,
+          "kind": "system_failure",
+          "outcome": "FAIL"
+        }
+      ],
+      "expected": {
+        "task_count": 1,
+        "actual_requests": 1,
+        "terminal_rows": 1,
+        "projection": {
+          "run_id": "V0-no-repair",
+          "split": "synthetic",
+          "doc_key": "demo01",
+          "phenotype": "vte_past",
+          "final_state": "FAIL"
+        },
+        "reason": "BAD_QUOTE"
+      }
+    }
+  ]
+}

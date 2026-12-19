@@ -262,9 +262,16 @@ class Scheduler:
         # 实测同一份临床判断能因引文写法在两条臂上得到不同终态。
         history = self._attempts.setdefault(
             key, {"attempts": 0, "structural_rejections": 0,
-                  "first_proposal_valid": None, "rejections": []})
+                  "first_proposal_valid": None, "rejections": [],
+                  "labels": [], "first_readable_label": None})
         history["attempts"] += 1
         valid = result.get("error_code") is None
+        # **记下每次提案的标签**。改格式和改判断是两件事:坏引文的 POS 改成 NEG
+        # 曾被记成「修复成功」(审查 2026-12-19),那其实是重新判断,不是修格式。
+        label = result.get("proposed_label")
+        history["labels"].append(label)
+        if label is not None and history["first_readable_label"] is None:
+            history["first_readable_label"] = label
         if history["first_proposal_valid"] is None:
             history["first_proposal_valid"] = valid
         if not valid:
@@ -286,14 +293,25 @@ class Scheduler:
         return sorted(k for k, s in self.state.items() if s in (PENDING, RUNNING))
 
     def predictions(self):
-        """§4.1 `predictions.parquet` 的行。**不含金标**,不含患者键。"""
+        """§4.1 `predictions.parquet` 的行。**不含金标**,不含患者键。
+
+        清单声明了原文哈希时**多带 `note_sha256` 一列**。少了这列,启用哈希核验的
+        受控运行能跑完却评不了分 —— 正文照着哈希取了,到评分器却无从核验
+        (审查 2026-12-19)。列集由清单决定,不由调用方选。
+        """
         left = self.outstanding()
         if left:
             fail(f"还有 {len(left)} 条任务未终结:{left[:3]} —— "
                  "不能把缺行直接补成 FAIL")
-        return [{"run_id": self.run_id, "split": self.manifest["meta"]["split"],
-                 "doc_key": d, "phenotype": p, "final_state": self.terminal[d, p]}
-                for d, p in sorted(self.terminal)]
+        notes = self.manifest.get("note_sha256")
+        rows = []
+        for d, p in sorted(self.terminal):
+            row = {"run_id": self.run_id, "split": self.manifest["meta"]["split"],
+                   "doc_key": d, "phenotype": p, "final_state": self.terminal[d, p]}
+            if notes is not None:
+                row["note_sha256"] = notes[d]
+            rows.append(row)
+        return rows
 
     def audit_rows(self):
         """受控审计表 —— 五字段投影重建不了证据、费用和停止原因(§4.1)。
@@ -308,6 +326,9 @@ class Scheduler:
             history = self._attempts.get(key) or {}
             final = self.terminal[key]
             rejections = history.get("structural_rejections", 0)
+            labels = [x for x in history.get("labels", ()) if x is not None]
+            # 纯格式修复 = 被拒过、最终成功、**且标签自始至终没变**。
+            label_stable = len(set(labels)) <= 1 if labels else None
             rows.append({
                 "run_id": self.run_id, "doc_key": d, "phenotype": p,
                 "final_state": final,
@@ -319,6 +340,15 @@ class Scheduler:
                 "first_proposal_valid": history.get("first_proposal_valid"),
                 "structural_rejections": rejections,
                 "rejection_codes": list(history.get("rejections", ())),
+                "first_readable_label": history.get("first_readable_label"),
+                "proposed_labels": list(history.get("labels", ())),
+                "label_stable_across_attempts": label_stable,
+                # 只有标签没变才算「纯格式修复」
+                "format_repair_succeeded": bool(rejections) and final != "FAIL"
+                and label_stable is True,
+                # 标签变过的,是重新判断,单列
+                "rejudged_after_rejection": bool(rejections) and final != "FAIL"
+                and label_stable is False,
                 "repaired_after_rejection": bool(rejections) and final != "FAIL",
                 "budget_used": dict(self._budget[key].used)
                 if key in self._budget else None})

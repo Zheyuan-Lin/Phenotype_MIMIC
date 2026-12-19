@@ -41,6 +41,16 @@ MODEL_ALIASES = {
     "med27": "google/medgemma-27b-text-it",
 }
 
+#: 表示「正常收尾、输入完整」的 finish_reason。
+#:
+#: 原先只认 `stop`,于是 native_tools 模式下的 `tool_calls` 被当成「截断状态未知」,
+#: confirm_sent 空转,同一条逐字引文在 JSON 模式通过、在原生工具模式得到
+#: OUT_OF_VIEW(审查 2026-12-19)。正常完成的终止原因不止一种。
+COMPLETE_FINISH = ("stop", "tool_calls", "function_call", "end_turn")
+
+#: 明确表示输出被截断的 finish_reason。其余一律按**未知**处理,不得计为已验证。
+TRUNCATED_FINISH = ("length", "max_tokens", "content_filter")
+
 #: 注入配置必须给齐的字段。缺一不可 —— 能力不明不能开跑(§04.1)。
 ENDPOINT_FIELDS = ("alias", "served_model_id", "base_url", "api",
                    "adapter_mode", "service_revision")
@@ -221,12 +231,22 @@ class Gateway:
                                ended_at=time.time(), transport_error=type(err).__name__)
                 self.receipts.append(receipt)
                 return None, "TIMEOUT", receipt
-            usage = reply.get("usage") or {}
+            usage = _usage_of(reply)
             ticket.settle(input_tokens=usage.get("prompt_tokens"),
                           output_tokens=usage.get("completion_tokens"))
 
-        text, reasoning = adapters.reply_text(reply, self.endpoint.api)
-        finish = (reply.get("choices") or [{}])[0].get("finish_reason")
+        # **外层回包先校验再取值**。`choices: [null]` 曾让 AttributeError 穿出
+        # Gateway.send,任务停在 RUNNING 且没有审计行(审查 2026-12-19)。
+        # 服务回了什么形状不是我们能约束的,所以解析失败按**任务局部失败**处理。
+        try:
+            text, reasoning = adapters.reply_text(reply, self.endpoint.api)
+            finish = _finish_of(reply)
+        except (AttributeError, TypeError, KeyError, IndexError, DataError) as err:
+            receipt.update(error_code="CONTEXT_LOSS", finish_reason=None,
+                           ended_at=time.time(),
+                           malformed_reply=type(err).__name__)
+            self.receipts.append(receipt)
+            return None, "CONTEXT_LOSS", receipt
         receipt.update(served_model_id=reply.get("model"),
                        finish_reason=finish, ended_at=time.time(),
                        usage={"input_tokens": usage.get("prompt_tokens"),
@@ -240,8 +260,8 @@ class Gateway:
                               and usage.get("completion_tokens") is not None},
                        had_reasoning=bool(reasoning),
                        # 只有服务明确说正常收尾才敢说没截断
-                       truncated=False if finish == "stop" else
-                       (True if finish == "length" else None))
+                       truncated=False if finish in COMPLETE_FINISH else
+                       (True if finish in TRUNCATED_FINISH else None))
         if receipt["served_model_id"] and \
                 receipt["served_model_id"] != self.endpoint.served_model_id:
             raise ConfigurationBlocked(
@@ -259,6 +279,28 @@ class Gateway:
         receipt["error_code"] = error
         self.receipts.append(receipt)
         return action, error, receipt
+
+
+def _choice_of(reply):
+    """第一个 choice,形状不对就报错而不是在下游抛 AttributeError。"""
+    if not isinstance(reply, dict):
+        fail(f"响应不是对象:{type(reply).__name__}")
+    choices = reply.get("choices")
+    if not isinstance(choices, list) or not choices:
+        fail(f"响应里没有 choices:{str(reply)[:120]}")
+    first = choices[0]
+    if not isinstance(first, dict):
+        fail(f"choices[0] 不是对象:{type(first).__name__}")
+    return first
+
+
+def _finish_of(reply):
+    return _choice_of(reply).get("finish_reason")
+
+
+def _usage_of(reply):
+    usage = reply.get("usage") if isinstance(reply, dict) else None
+    return usage if isinstance(usage, dict) else {}
 
 
 def _estimate_input_tokens(body):

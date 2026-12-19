@@ -45,8 +45,33 @@ def _checked_args(name, args):
     return args
 
 
-def _coverage_word(ws):
+def _request_coverage(ws, units):
+    """**本次请求带了什么** —— 发送前就知道,与网关确认无关。"""
+    carried = {u["id"] for u in units}
+    everything = {u["id"] for u in ws.catalogue()}
+    return "FULL" if everything and carried == everything else "PARTIAL"
+
+
+def _confirmed_coverage(ws):
+    """**此前已确认送达且未截断的范围**。首轮必然是 NONE。"""
+    spans = ws.spans()["verified"]
+    if not spans:
+        return "NONE"
     return "FULL" if ws.coverage()["complete"] else "PARTIAL"
+
+
+def _evidence_digest(ws):
+    """每轮重新呈现有界证据表与未解决条件(审查 2026-12-19)。
+
+    原先证据只在 record_evidence 那一轮的观察里出现过一次,第三轮的提示里
+    E0001 就不见了 —— 模型记得住行号却记不住自己登记过什么。
+    """
+    recorded = ws.evidence()
+    if not recorded:
+        return None
+    return [{"evidence_id": e["evidence_id"], "unit": e["unit"],
+             "quote": e["quote"], "role": e["role"],
+             "when": e["when"], "subject": e["subject"]} for e in recorded]
 
 
 #: 初屏的正文 token 预算。按 §05.2「两组共同可容纳的最小正文额度」——
@@ -125,6 +150,19 @@ def _finish(ws, scheduler, task_key, result, *, reason=None):
     return scheduler.commit(task_key, result["final_state"])
 
 
+def _check_budget(ws, budget, task_key):
+    """循环收到的预算必须**就是工作区登记的那一份**。
+
+    探针传了另一个 Budget,于是实发 1 次、登记 0 次 —— 成本与算力约束无从复核
+    (审查 2026-12-19)。§02.3:整个任务只有一份额度。
+    """
+    registered = getattr(ws, "_budget", None)
+    if registered is not None and budget is not registered:
+        fail(f"{task_key[0]}/{task_key[1]} 的预算与工作区登记的不是同一份 —— "
+             "整个任务只有一份额度,另传一份会让实发与记账对不上")
+    return budget
+
+
 def _terminal_on_exhaustion(scheduler, task_key, err):
     """资源耗尽是**任务局部失败**,写一行 FAIL(BUDGET),不让异常逃出循环。
 
@@ -138,9 +176,12 @@ def _terminal_on_exhaustion(scheduler, task_key, err):
 def run_direct(ws, gateway, budget, scheduler, task_key, *,
                context_tokens=DEFAULT_CONTEXT_TOKENS):
     """D · 直接回答 —— 一次判断,不调工具,失败不再另问模型(§05.2)。"""
+    _check_budget(ws, budget, task_key)
     units = _initial_view(ws, context_tokens=context_tokens)
     system = prompts.system_for("direct")
-    user = prompts.payload(ws.read_definition(), units, _coverage_word(ws))
+    user = prompts.payload(ws.read_definition(), units,
+                           _request_coverage(ws, units),
+                           confirmed_coverage=_confirmed_coverage(ws))
     allowed = prompts.ALLOWED_ACTIONS["direct"]
 
     try:
@@ -169,6 +210,7 @@ def run_agent(ws, gateway, budget, scheduler, task_key, *,
 
     可修复失败**只返回错误码与改格式所需的信息,不透露正确标签**。
     """
+    _check_budget(ws, budget, task_key)
     _initial_view(ws, context_tokens=context_tokens)
     system = prompts.system_for("agent")
     allowed = tuple(a for a in prompts.ALLOWED_ACTIONS["agent"]
@@ -179,8 +221,10 @@ def run_agent(ws, gateway, budget, scheduler, task_key, *,
         # 每轮重算视图,工具读到的正文才会留在载荷里供提交时复查(§03.3 第 4 条)
         units = _view_units(ws)
         notice = prompts.turn_notice(budget.remaining(), ws.spans()["included"],
-                                     allowed)
-        user = (prompts.payload(ws.read_definition(), units, _coverage_word(ws))
+                                     allowed, evidence=_evidence_digest(ws))
+        user = (prompts.payload(ws.read_definition(), units,
+                               _request_coverage(ws, units),
+                               confirmed_coverage=_confirmed_coverage(ws))
                 + "\n" + notice + (f"\n{feedback}" if feedback else ""))
         try:
             action, error, receipt = _send(
@@ -261,7 +305,8 @@ def _run_review(ws, gateway, budget, task_key, args, step):
     # 分支拿到的是**它自己**的首屏,不是父任务的视野
     branch_units = branch.read_note(charged=False)["units"]
     user = prompts.payload(ws.read_definition(), branch_units,
-                           "PARTIAL", extra={"question": branch.question})
+                           _request_coverage(branch._view, branch_units),
+                           extra={"question": branch.question})
     action, error, _ = gateway.send(
         task_key=task_key, system=system, user=user,
         allowed_actions=prompts.ALLOWED_ACTIONS["review"], budget=budget,

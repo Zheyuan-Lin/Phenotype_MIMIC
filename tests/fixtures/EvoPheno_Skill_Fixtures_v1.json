@@ -1,0 +1,785 @@
+{
+  "spec": "EvoPheno-v1.0",
+  "data": "synthetic_only",
+  "mode": "mock model response, no API calls",
+  "definition_stub": {
+    "id": "SYNTHETIC_HISTORY",
+    "no_mention": "NEG"
+  },
+  "notes": "These examples test mechanics only. Search is performed on the full note. The explicitly supplied visible_ids simulate the actual view for output validation. Label correctness is not an output of validation. The example with valid quote and wrong semantics must remain POS.",
+  "cases": [
+    {
+      "case": "time_scope",
+      "raw_note": "History of DVT.\r\n\r\nNo acute DVT.",
+      "sha256": "d4436ef2f86b2cc4f2a722b8473fae18827c662dc4bbeacc3d996739c8207189",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 15,
+          "text": "History of DVT."
+        },
+        {
+          "id": "L0003",
+          "start": 19,
+          "end": 32,
+          "text": "No acute DVT."
+        }
+      ],
+      "query_ascii": "dvt",
+      "expected_hits": [
+        [
+          "L0001",
+          11,
+          14
+        ],
+        [
+          "L0003",
+          28,
+          31
+        ]
+      ],
+      "visible_ids": [
+        "L0001",
+        "L0003"
+      ],
+      "expected_context": {
+        "anchor": "L0001",
+        "radius": 1,
+        "expected_ids": [
+          "L0001",
+          "L0003"
+        ]
+      },
+      "mock_output": {
+        "label": "POS",
+        "basis": "SUPPORT",
+        "evidence": [
+          {
+            "unit": "L0001",
+            "quote": "History of DVT."
+          }
+        ]
+      },
+      "expected_final": "POS",
+      "reason": "OK"
+    },
+    {
+      "case": "unicode",
+      "raw_note": "病史 β\nNo DVT.\n",
+      "sha256": "398b5c8956db30165da65bd7043220ebfb03023ab12e8fe4ead0914a772abaa6",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 9,
+          "text": "病史 β"
+        },
+        {
+          "id": "L0002",
+          "start": 10,
+          "end": 17,
+          "text": "No DVT."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [
+        [
+          "L0002",
+          13,
+          16
+        ]
+      ],
+      "visible_ids": [
+        "L0001",
+        "L0002"
+      ],
+      "expected_context": {
+        "anchor": "L0002",
+        "radius": 1,
+        "expected_ids": [
+          "L0001",
+          "L0002"
+        ]
+      },
+      "mock_output": {
+        "label": "NEG",
+        "basis": "EXCLUDE",
+        "evidence": [
+          {
+            "unit": "L0002",
+            "quote": "No DVT."
+          }
+        ]
+      },
+      "expected_final": "NEG",
+      "reason": "OK"
+    },
+    {
+      "case": "wrong_line",
+      "raw_note": "Prior DVT.\nNo DVT.",
+      "sha256": "a409b87720a6709c00eb8d92ff35e5379dd833b7a54f1634abceb826c0ea73f2",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 10,
+          "text": "Prior DVT."
+        },
+        {
+          "id": "L0002",
+          "start": 11,
+          "end": 18,
+          "text": "No DVT."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [
+        [
+          "L0001",
+          6,
+          9
+        ],
+        [
+          "L0002",
+          14,
+          17
+        ]
+      ],
+      "visible_ids": [
+        "L0001",
+        "L0002"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "POS",
+        "basis": "SUPPORT",
+        "evidence": [
+          {
+            "unit": "L0002",
+            "quote": "Prior DVT."
+          }
+        ]
+      },
+      "expected_final": "FAIL",
+      "reason": "BAD_QUOTE"
+    },
+    {
+      "case": "ambiguous_quote",
+      "raw_note": "DVT vs DVT.",
+      "sha256": "5e47a83c29d9cd9a81d35884aee4aac6f3810c934b3e5385a99795997eb6831b",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 11,
+          "text": "DVT vs DVT."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [
+        [
+          "L0001",
+          0,
+          3
+        ],
+        [
+          "L0001",
+          7,
+          10
+        ]
+      ],
+      "visible_ids": [
+        "L0001"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "POS",
+        "basis": "SUPPORT",
+        "evidence": [
+          {
+            "unit": "L0001",
+            "quote": "DVT"
+          }
+        ]
+      },
+      "expected_final": "FAIL",
+      "reason": "AMBIGUOUS_QUOTE"
+    },
+    {
+      "case": "hidden_unit",
+      "raw_note": "Stable.\nPrior DVT.",
+      "sha256": "ff057ac48f1adf1d3c818a19342893dc212ebe9d782419ed4b01c44a15d186bc",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 7,
+          "text": "Stable."
+        },
+        {
+          "id": "L0002",
+          "start": 8,
+          "end": 18,
+          "text": "Prior DVT."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [
+        [
+          "L0002",
+          14,
+          17
+        ]
+      ],
+      "visible_ids": [
+        "L0001"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "POS",
+        "basis": "SUPPORT",
+        "evidence": [
+          {
+            "unit": "L0002",
+            "quote": "Prior DVT."
+          }
+        ]
+      },
+      "expected_final": "FAIL",
+      "reason": "OUT_OF_VIEW"
+    },
+    {
+      "case": "partial_absence",
+      "raw_note": "Stable.\nPrior DVT.",
+      "sha256": "ff057ac48f1adf1d3c818a19342893dc212ebe9d782419ed4b01c44a15d186bc",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 7,
+          "text": "Stable."
+        },
+        {
+          "id": "L0002",
+          "start": 8,
+          "end": 18,
+          "text": "Prior DVT."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [
+        [
+          "L0002",
+          14,
+          17
+        ]
+      ],
+      "visible_ids": [
+        "L0001"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "NEG",
+        "basis": "NO_MENTION",
+        "evidence": []
+      },
+      "expected_final": "FAIL",
+      "reason": "PARTIAL_ABSENCE"
+    },
+    {
+      "case": "full_absence",
+      "raw_note": "Stable.",
+      "sha256": "7baf76807c51c86ffa7bc1e947387265dba8999190f5f9a63c186e807b9edad6",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 7,
+          "text": "Stable."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [],
+      "visible_ids": [
+        "L0001"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "NEG",
+        "basis": "NO_MENTION",
+        "evidence": []
+      },
+      "expected_final": "NEG",
+      "reason": "OK"
+    },
+    {
+      "case": "no_hit_is_not_negative",
+      "raw_note": "Prior venous thrombosis.",
+      "sha256": "e7915cb284e3acd3d933c73a8bfd0e83f36558bfb2fa6b8ad32e4ed2324241ee",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 24,
+          "text": "Prior venous thrombosis."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [],
+      "visible_ids": [
+        "L0001"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "UNKNOWN",
+        "basis": "INSUFFICIENT",
+        "evidence": []
+      },
+      "expected_final": "UNKNOWN",
+      "reason": "OK"
+    },
+    {
+      "case": "conflict",
+      "raw_note": "DVT listed.\nDVT disputed.",
+      "sha256": "3e555ab6dd9eb60e4b2b2eae4aafc717f642d874633205a30f86c61deef247f3",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 11,
+          "text": "DVT listed."
+        },
+        {
+          "id": "L0002",
+          "start": 12,
+          "end": 25,
+          "text": "DVT disputed."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [
+        [
+          "L0001",
+          0,
+          3
+        ],
+        [
+          "L0002",
+          12,
+          15
+        ]
+      ],
+      "visible_ids": [
+        "L0001",
+        "L0002"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "UNKNOWN",
+        "basis": "CONFLICT",
+        "evidence": [
+          {
+            "unit": "L0001",
+            "quote": "DVT listed."
+          },
+          {
+            "unit": "L0002",
+            "quote": "DVT disputed."
+          }
+        ]
+      },
+      "expected_final": "UNKNOWN",
+      "reason": "OK"
+    },
+    {
+      "case": "valid_quote_wrong_semantics",
+      "raw_note": "No DVT.",
+      "sha256": "547b52ac9846ed210b120748e8ba14a8bf596f85c8e0cd830668b16729fa8c3f",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 7,
+          "text": "No DVT."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [
+        [
+          "L0001",
+          3,
+          6
+        ]
+      ],
+      "visible_ids": [
+        "L0001"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "POS",
+        "basis": "SUPPORT",
+        "evidence": [
+          {
+            "unit": "L0001",
+            "quote": "No DVT."
+          }
+        ]
+      },
+      "expected_final": "POS",
+      "reason": "OK"
+    },
+    {
+      "case": "invalid_label",
+      "raw_note": "Stable.",
+      "sha256": "7baf76807c51c86ffa7bc1e947387265dba8999190f5f9a63c186e807b9edad6",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 7,
+          "text": "Stable."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [],
+      "visible_ids": [
+        "L0001"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "MAYBE",
+        "basis": "INSUFFICIENT",
+        "evidence": []
+      },
+      "expected_final": "FAIL",
+      "reason": "SCHEMA"
+    },
+    {
+      "case": "unsupported_positive",
+      "raw_note": "Stable.",
+      "sha256": "7baf76807c51c86ffa7bc1e947387265dba8999190f5f9a63c186e807b9edad6",
+      "expected_units": [
+        {
+          "id": "L0001",
+          "start": 0,
+          "end": 7,
+          "text": "Stable."
+        }
+      ],
+      "query_ascii": "DVT",
+      "expected_hits": [],
+      "visible_ids": [
+        "L0001"
+      ],
+      "expected_context": null,
+      "mock_output": {
+        "label": "POS",
+        "basis": "SUPPORT",
+        "evidence": []
+      },
+      "expected_final": "FAIL",
+      "reason": "MISSING_EVIDENCE"
+    }
+  ],
+  "trace_spec": "Each trace is one synthetic task. Model events count actual sends, including child and retry. Event order is recorded, step is a logical call. Retry flag is a subset, not an extra send. Submit is a local action. BAD_QUOTE is repairable. Child replies cannot commit. First valid parent submission locks the row. All timelines use mocked events, no real model calls.",
+  "traces": [
+    {
+      "name": "answer_directly",
+      "request_cap": 8,
+      "events": [
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 1,
+          "retry": false,
+          "request_id": "r1"
+        },
+        {
+          "kind": "submit",
+          "actor": "parent",
+          "outcome": "NEG"
+        }
+      ],
+      "expected": {
+        "tasks": 1,
+        "requests": 1,
+        "child_requests": 0,
+        "retries": 0,
+        "tool_calls": 0,
+        "submission_attempts": 1,
+        "terminal_rows": 1,
+        "final_state": "NEG"
+      }
+    },
+    {
+      "name": "search_read_review",
+      "request_cap": 8,
+      "events": [
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 1,
+          "retry": false,
+          "request_id": "r1"
+        },
+        {
+          "kind": "tool",
+          "name": "search_note"
+        },
+        {
+          "kind": "tool",
+          "name": "read_context"
+        },
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 2,
+          "retry": false,
+          "request_id": "r4"
+        },
+        {
+          "kind": "model",
+          "role": "child",
+          "step": 3,
+          "retry": false,
+          "request_id": "r5"
+        },
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 4,
+          "retry": false,
+          "request_id": "r6"
+        },
+        {
+          "kind": "submit",
+          "actor": "parent",
+          "outcome": "POS"
+        }
+      ],
+      "expected": {
+        "tasks": 1,
+        "requests": 4,
+        "child_requests": 1,
+        "retries": 0,
+        "tool_calls": 2,
+        "submission_attempts": 1,
+        "terminal_rows": 1,
+        "final_state": "POS"
+      }
+    },
+    {
+      "name": "repair_invalid_quote",
+      "request_cap": 8,
+      "events": [
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 1,
+          "retry": false,
+          "request_id": "r1"
+        },
+        {
+          "kind": "submit",
+          "actor": "parent",
+          "outcome": "BAD_QUOTE"
+        },
+        {
+          "kind": "tool",
+          "name": "read_context"
+        },
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 2,
+          "retry": false,
+          "request_id": "r4"
+        },
+        {
+          "kind": "submit",
+          "actor": "parent",
+          "outcome": "POS"
+        }
+      ],
+      "expected": {
+        "tasks": 1,
+        "requests": 2,
+        "child_requests": 0,
+        "retries": 0,
+        "tool_calls": 1,
+        "submission_attempts": 2,
+        "terminal_rows": 1,
+        "final_state": "POS"
+      }
+    },
+    {
+      "name": "retry_same_logical_step",
+      "request_cap": 8,
+      "events": [
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 1,
+          "retry": false,
+          "request_id": "r1"
+        },
+        {
+          "kind": "timeout"
+        },
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 1,
+          "retry": true,
+          "request_id": "r3"
+        },
+        {
+          "kind": "submit",
+          "actor": "parent",
+          "outcome": "UNKNOWN"
+        }
+      ],
+      "expected": {
+        "tasks": 1,
+        "requests": 2,
+        "child_requests": 0,
+        "retries": 1,
+        "tool_calls": 0,
+        "submission_attempts": 1,
+        "terminal_rows": 1,
+        "final_state": "UNKNOWN"
+      }
+    },
+    {
+      "name": "shared_cap",
+      "request_cap": 2,
+      "events": [
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 1,
+          "retry": false,
+          "request_id": "r1"
+        },
+        {
+          "kind": "model",
+          "role": "child",
+          "step": 2,
+          "retry": false,
+          "request_id": "r2"
+        },
+        {
+          "kind": "blocked_by_cap",
+          "actor": "parent"
+        },
+        {
+          "kind": "terminal_failure",
+          "reason": "BUDGET"
+        }
+      ],
+      "expected": {
+        "tasks": 1,
+        "requests": 2,
+        "child_requests": 1,
+        "retries": 0,
+        "tool_calls": 0,
+        "submission_attempts": 0,
+        "terminal_rows": 1,
+        "final_state": "FAIL"
+      }
+    },
+    {
+      "name": "late_child",
+      "request_cap": 8,
+      "events": [
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 1,
+          "retry": false,
+          "request_id": "r1"
+        },
+        {
+          "kind": "model",
+          "role": "child",
+          "step": 2,
+          "retry": false,
+          "request_id": "r2"
+        },
+        {
+          "kind": "model",
+          "role": "child",
+          "step": 3,
+          "retry": false,
+          "request_id": "r3"
+        },
+        {
+          "kind": "child_result",
+          "step": 2
+        },
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 4,
+          "retry": false,
+          "request_id": "r5"
+        },
+        {
+          "kind": "submit",
+          "actor": "parent",
+          "outcome": "NEG"
+        },
+        {
+          "kind": "child_result",
+          "step": 3,
+          "ignored": true
+        }
+      ],
+      "expected": {
+        "tasks": 1,
+        "requests": 4,
+        "child_requests": 2,
+        "retries": 0,
+        "tool_calls": 0,
+        "submission_attempts": 1,
+        "terminal_rows": 1,
+        "final_state": "NEG"
+      }
+    },
+    {
+      "name": "resume_committed",
+      "request_cap": 8,
+      "events": [
+        {
+          "kind": "model",
+          "role": "parent",
+          "step": 1,
+          "retry": false,
+          "request_id": "r1"
+        },
+        {
+          "kind": "submit",
+          "actor": "parent",
+          "outcome": "NEG"
+        },
+        {
+          "kind": "restart"
+        },
+        {
+          "kind": "read_existing_commit"
+        }
+      ],
+      "expected": {
+        "tasks": 1,
+        "requests": 1,
+        "child_requests": 0,
+        "retries": 0,
+        "tool_calls": 0,
+        "submission_attempts": 1,
+        "terminal_rows": 1,
+        "final_state": "NEG"
+      }
+    }
+  ]
+}

@@ -57,7 +57,7 @@ def test_shared_extra_row_is_rejected():
 def test_expected_keys_comes_from_manifest_not_received_rows(tmp_path):
     keys = [("d1", "A"), ("d2", "A")]
     m = manifest(keys)
-    out = evaluate(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m)
+    out = evaluate(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m, fingerprints=None)
     doc = json.loads((write_reports(out, m, tmp_path / "r")[1]).read_text())
     assert doc["expected_keys"] == m["k"] == 2
     assert "received_keys" in doc
@@ -201,7 +201,7 @@ def test_identical_margins_from_a_different_batch_are_caught():
 def test_resource_change_is_whitelisted_and_finite(tmp_path):
     keys = [("d1", "A")]
     m = manifest(keys)
-    out = evaluate(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m)
+    out = evaluate(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m, fingerprints=None)
     with pytest.raises(DataError, match="白名单之外"):
         write_reports(out, m, tmp_path / "a", {"raw_log": [1]})
     with pytest.raises(DataError, match="不是有限数值"):
@@ -212,7 +212,7 @@ def test_failed_publish_leaves_no_mixed_reports(tmp_path, monkeypatch):
     """第二份写失败时,第一份不得已经就位 —— 原先顺序覆盖会留下新旧混合。"""
     keys = [("d1", "A")]
     m = manifest(keys)
-    out = evaluate(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m)
+    out = evaluate(preds(keys, "NEG", "r-base"), preds(keys, "NEG", "r-cand"), m, fingerprints=None)
     target = tmp_path / "reports"
     write_reports(out, m, target)
     first = json.loads((target / "scores.json").read_text())
@@ -239,7 +239,7 @@ def test_relocated_abstention_raises_f1_without_any_fix():
             zip(preds(keys, "", "r-base"), ("POS", "POS", "NEG", "UNKNOWN"))]
     cand = [{**r, "final_state": s} for r, s in
             zip(preds(keys, "", "r-cand"), ("POS", "UNKNOWN", "NEG", "NEG"))]
-    out = evaluate(base, cand, m)
+    out = evaluate(base, cand, m, fingerprints=None)
 
     b, c = out["pooled"]["baseline"], out["pooled"]["candidate"]
     assert (b["f1"], c["f1"]) == (0.5, 2 / 3)
@@ -272,7 +272,7 @@ def test_scattered_unknowns_are_distinguished_by_complete_note_rate():
 
     concentrated = {(docs[0], p) for p in phenos}
     scattered = {(docs[i], phenos[i]) for i in range(16)}
-    out = evaluate(side(concentrated, "r-base"), side(scattered, "r-cand"), m)
+    out = evaluate(side(concentrated, "r-base"), side(scattered, "r-cand"), m, fingerprints=None)
 
     assert out["pooled"]["baseline"]["unknown_rate"] == \
         out["pooled"]["candidate"]["unknown_rate"]
