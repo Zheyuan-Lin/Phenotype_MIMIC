@@ -12,11 +12,12 @@ from .paired import by_phenotype, check_margins, paired, transition
 from .reconcile import unify
 from .report import paired_document, scores_document, write_reports
 from .score import (check_identities, completeness, macro_f1, patient_support,
-                    score, summarise, unestimable)
+                    score, structural_summary, summarise, unestimable)
 
 __all__ = ["build", "from_rows", "predictions_from_rows", "unify",
            "score", "summarise", "macro_f1", "completeness", "patient_support",
-           "check_identities", "unestimable", "paired", "by_phenotype",
+           "check_identities", "unestimable", "structural_summary",
+           "paired", "by_phenotype",
            "transition", "check_margins", "write_reports", "scores_document",
            "paired_document", "paired_bootstrap", "verify_resources",
            "evaluate"]

@@ -22,7 +22,7 @@ FAIL/BUDGET 会冲突而不是被当成重放。
 import hashlib
 import threading
 
-from ..contract import FINAL_STATES, TERMINAL_REASONS, fail
+from ..contract import (FINAL_STATES, TERMINAL_REASONS, check_split, fail)
 from .budget import Budget
 from .workspace import Workspace
 
@@ -78,6 +78,12 @@ class Scheduler:
         meta = manifest["meta"]
         if run_id not in (meta["baseline_run_id"], meta["candidate_run_id"]):
             fail(f"运行号 {run_id!r} 不在清单声明的两个之内")
+        check_split(meta["split"], allow_fixture=True)
+        # §01.2:传给 Scheduler 的必须是**裁剪后的投影**。带着金标进来、再靠
+        # "我不访问那个键"来隔离,能证明的只是代码里没有显式读取。
+        if "gold" in manifest:
+            fail("清单含 gold —— 预测侧只能收裁剪投影,"
+                 "用 scoring.manifest.projection() 先剥掉参考")
         provisional = library.provisional()
         if provisional and meta["split"] not in PROVISIONAL_SPLITS:
             fail(f"分区 {meta['split']!r} 上仍有未定稿的定义卡 {provisional} —— "
@@ -90,6 +96,7 @@ class Scheduler:
         self.terminal = {}
         self._reason = {}
         self._receipt = {}        # 任务 → 一次通过校验的提交摘要
+        self._attempts = {}       # 任务 → 提交历程,用于区分结构失败与临床结果
         self._lease = {}
         self._budget = {}
         self._generation = {}
@@ -250,6 +257,19 @@ class Scheduler:
         """
         if key in self.terminal:
             fail(f"{key[0]}/{key[1]} 已有终态,证据已冻结,不接受新的提交")
+        # §05.2:「若需要区分输出修复与临床收益,另报首次合法提案、结构失败和
+        # 修复后成功数」。不记这三项,D 与 V0 的 F1 差里就混着格式修复 ——
+        # 实测同一份临床判断能因引文写法在两条臂上得到不同终态。
+        history = self._attempts.setdefault(
+            key, {"attempts": 0, "structural_rejections": 0,
+                  "first_proposal_valid": None, "rejections": []})
+        history["attempts"] += 1
+        valid = result.get("error_code") is None
+        if history["first_proposal_valid"] is None:
+            history["first_proposal_valid"] = valid
+        if not valid:
+            history["structural_rejections"] += 1
+            history["rejections"].append(result["error_code"])
         if result.get("final_state") in (None, "FAIL"):
             self._receipt.setdefault(key, {})["error_code"] = result.get("error_code")
             return None
@@ -276,22 +296,49 @@ class Scheduler:
                 for d, p in sorted(self.terminal)]
 
     def audit_rows(self):
-        """受控审计表 —— 五字段投影重建不了证据、费用和停止原因(§4.1)。"""
-        return [{"run_id": self.run_id, "doc_key": d, "phenotype": p,
-                 "final_state": self.terminal[d, p],
-                 "stop_reason": self._reason.get((d, p)),
-                 "last_validation_error": (self._receipt.get((d, p)) or {})
-                 .get("error_code"),
-                 "submission_digest": (self._receipt.get((d, p)) or {})
-                 .get("digest"),
-                 "budget_used": dict(self._budget[d, p].used)
-                 if (d, p) in self._budget else None}
-                for d, p in sorted(self.terminal)]
+        """受控审计表 —— 五字段投影重建不了证据、费用和停止原因(§4.1)。
+
+        另带 §05.2 要求的三项,用来把**输出修复**与**临床收益**分开:
+        `first_proposal_valid` 首次提案是否结构合格、`structural_rejections`
+        被拒次数、`repaired_after_rejection` 是否先被拒后又成功。
+        """
+        rows = []
+        for d, p in sorted(self.terminal):
+            key = (d, p)
+            history = self._attempts.get(key) or {}
+            final = self.terminal[key]
+            rejections = history.get("structural_rejections", 0)
+            rows.append({
+                "run_id": self.run_id, "doc_key": d, "phenotype": p,
+                "final_state": final,
+                "stop_reason": self._reason.get(key),
+                "last_validation_error": (self._receipt.get(key) or {})
+                .get("error_code"),
+                "submission_digest": (self._receipt.get(key) or {}).get("digest"),
+                "submission_attempts": history.get("attempts", 0),
+                "first_proposal_valid": history.get("first_proposal_valid"),
+                "structural_rejections": rejections,
+                "rejection_codes": list(history.get("rejections", ())),
+                "repaired_after_rejection": bool(rejections) and final != "FAIL",
+                "budget_used": dict(self._budget[key].used)
+                if key in self._budget else None})
+        return rows
 
     def run_manifest(self, *, model, budget, roles, feedback):
-        """§4.1 `run_manifest.json`。数据与定义版本从冻结清单来。"""
+        """§4.1 `run_manifest.json`。数据与定义版本从冻结清单来。
+
+        `fingerprint` 三项要原样进报告 —— reconcile 靠它核两臂是否可比。
+        """
+        from ..skills import prompts
         meta = self.manifest["meta"]
         return {"run_id": self.run_id, "model": model,
+                "fingerprint": {
+                    "definitions_sha256": (self.manifest.get("fingerprint") or {})
+                    .get("definitions_sha256"),
+                    "prompts_digest": prompts.registry_digest(),
+                    "model_fingerprint": model.get("served_model_id")
+                    if isinstance(model, dict) else str(model)},
+                "prompts_digest": prompts.registry_digest(),
                 "dataset_version": meta["dataset_version"],
                 "split": meta["split"],
                 "reference_sha256": meta["reference_sha256"],

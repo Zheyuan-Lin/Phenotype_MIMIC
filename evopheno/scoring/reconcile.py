@@ -16,6 +16,26 @@ PREDICTION_FIELDS = ("run_id", "split", "doc_key", "phenotype", "final_state")
 VERSIONED_FIELDS = PREDICTION_FIELDS + ("note_sha256",)
 
 
+def _check_fingerprints(fingerprints, manifest, meta):
+    from .manifest import PAIRED_FINGERPRINT
+    runs = (meta["baseline_run_id"], meta["candidate_run_id"])
+    missing = [r for r in runs if r not in fingerprints]
+    if missing:
+        fail(f"缺这些运行的执行指纹:{missing} —— 两臂的定义、提示词和模型"
+             "必须逐项相同才可比")
+    declared = manifest.get("fingerprint") or {}
+    for field in PAIRED_FINGERPRINT:
+        seen = {r: (fingerprints[r] or {}).get(field) for r in runs}
+        if len(set(seen.values())) != 1:
+            fail(f"两臂的 {field} 不同:{seen} —— 差异会被当成 Agent 的效果")
+        value = next(iter(seen.values()))
+        if value is None:
+            fail(f"{field} 未填 —— 冻结配置的一部分不能留空")
+        if declared.get(field) is not None and declared[field] != value:
+            fail(f"{field} 与清单声明不符:清单 {declared[field]!r},"
+                 f"运行 {value!r}")
+
+
 def _keyed(rows, manifest, run, run_id):
     """逐运行建 (doc_key, phenotype) -> 终态,并绑定运行号、分区与启用范围。"""
     out = {}
@@ -65,12 +85,20 @@ def _keyed(rows, manifest, run, run_id):
     return out
 
 
-def unify(baseline, candidate, manifest):
+def unify(baseline, candidate, manifest, *, fingerprints=None):
     """两份预测 + 清单 -> 一张合表,或 DataError。
 
     参考值取自清单,所以"两侧同时改标"在这里不可能发生 —— 两侧根本不提供参考。
+
+    Args:
+        fingerprints: `{run_id: {definitions_sha256, prompts_digest,
+            model_fingerprint}}`,取自两份 run_manifest。给了就**逐项要求相同**
+            并与清单声明的一致 —— 定义版本、提示词或模型不同的两条臂不可比,
+            而原先这三项一个都不核(§01.1、§07.1)。
     """
     meta = manifest["meta"]
+    if fingerprints is not None:
+        _check_fingerprints(fingerprints, manifest, meta)
     base = _keyed(baseline, manifest, "baseline", meta["baseline_run_id"])
     cand = _keyed(candidate, manifest, "candidate", meta["candidate_run_id"])
 

@@ -5,6 +5,7 @@
 
 import pytest
 
+from evopheno.scoring.manifest import projection
 from evopheno import (Budget, DataError, Library, Scheduler, Workspace, build,
                       disabled_tasks, expected_tasks, make_card)
 
@@ -204,7 +205,7 @@ def test_expected_tasks_come_from_the_manifest_not_from_responses():
 
 def test_lifecycle_runs_pending_to_terminal():
     m = manifest()
-    s = Scheduler(m, library(), "r-base")
+    s = Scheduler(projection(m), library(), "r-base")
     key = ("d1", "vte_past")
     assert s.state[key] == "PENDING"
     s.claim(key)
@@ -238,7 +239,7 @@ def _validated(s, key, label="NEG"):
 
 
 def test_commit_is_idempotent_and_conflicts_hard_fail():
-    s = Scheduler(manifest(), library(), "r-base")
+    s = Scheduler(projection(manifest()), library(), "r-base")
     key = ("d1", "vte_past")
     _validated(s, key, "NEG")
     s.commit(key, "NEG")
@@ -251,17 +252,17 @@ def test_commit_is_idempotent_and_conflicts_hard_fail():
 
 def test_semantic_label_needs_a_validation_receipt():
     """commit 不信任 outcome 字符串 —— 没有通过校验的提交就写不进去。"""
-    s = Scheduler(manifest(), library(), "r-base")
+    s = Scheduler(projection(manifest()), library(), "r-base")
     key = ("d1", "vte_past")
     s.claim(key)
     with pytest.raises(DataError, match="没有通过校验的提交"):
         s.commit(key, "POS")
     with pytest.raises(DataError, match="尚未领取"):
-        Scheduler(manifest(), library(), "r-base").commit(key, "POS")
+        Scheduler(projection(manifest()), library(), "r-base").commit(key, "POS")
 
 
 def test_fail_must_carry_a_technical_reason():
-    s = Scheduler(manifest(), library(), "r-base")
+    s = Scheduler(projection(manifest()), library(), "r-base")
     key = ("d1", "vte_past")
     s.claim(key)
     with pytest.raises(DataError, match="FAIL 必须带原因码"):
@@ -271,7 +272,7 @@ def test_fail_must_carry_a_technical_reason():
 
 def test_a_final_contract_error_can_reach_the_table():
     """最后一次仍是坏引文 —— 必须能出表,不许改记成 TIMEOUT 或删行。"""
-    s = Scheduler(manifest(), library(), "r-base")
+    s = Scheduler(projection(manifest()), library(), "r-base")
     key = ("d1", "vte_past")
     lease = s.claim(key)
     with s.workspace(lease, RAW, budget()) as ws:
@@ -287,9 +288,9 @@ def test_a_final_contract_error_can_reach_the_table():
 
 
 def test_predictions_refuse_to_fill_in_missing_rows():
-    s = Scheduler(manifest([("d1", "vte_past"), ("d2", "vte_past")],
-                           reference={("d1", "vte_past"): 1,
-                                      ("d2", "vte_past"): 0}),
+    s = Scheduler(projection(manifest([("d1", "vte_past"), ("d2", "vte_past")],
+                                      reference={("d1", "vte_past"): 1,
+                                                 ("d2", "vte_past"): 0})),
                   library(), "r-base")
     _validated(s, ("d1", "vte_past"), "POS")
     s.commit(("d1", "vte_past"), "POS")
@@ -299,7 +300,7 @@ def test_predictions_refuse_to_fill_in_missing_rows():
 
 def test_scheduler_never_exposes_the_reference():
     """预测端不可见参考值及缺失掩码(§1.1)。"""
-    s = Scheduler(manifest(), library(), "r-base")
+    s = Scheduler(projection(manifest()), library(), "r-base")
     lease = s.claim(("d1", "vte_past"))
     ws = s.workspace(lease, RAW, budget())
     leaked = [a for a in dir(ws) if "gold" in a or "reference" in a]
@@ -311,7 +312,7 @@ def test_scheduler_never_exposes_the_reference():
 
 
 def test_run_manifest_takes_versions_from_the_frozen_manifest():
-    s = Scheduler(manifest(), library(), "r-cand")
+    s = Scheduler(projection(manifest()), library(), "r-cand")
     doc = s.run_manifest(model={"id": "frozen-endpoint"}, budget=budget(),
                          roles=["predictor", "scorer"],
                          feedback={"build": "per_example", "val": "aggregate"})
@@ -322,4 +323,4 @@ def test_run_manifest_takes_versions_from_the_frozen_manifest():
 
 def test_unknown_run_id_rejected():
     with pytest.raises(DataError, match="不在清单声明的两个之内"):
-        Scheduler(manifest(), library(), "r-other")
+        Scheduler(projection(manifest()), library(), "r-other")

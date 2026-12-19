@@ -19,9 +19,23 @@ UNITS = [{"id": "L0001", "text": "History of DVT."},
          {"id": "L0003", "text": "No acute DVT."}]
 
 
-def test_registry_digest_is_stable():
-    assert prompts.registry_digest() == prompts.registry_digest()
-    assert len(prompts.registry_digest()) == 16
+def test_registry_digest_matches_the_approved_value():
+    """钉死在批准值上 —— 只比两次调用自身等于什么都没查(审查 2026-12-18)。"""
+    assert prompts.registry_digest() == prompts.APPROVED_DIGEST
+    assert len(prompts.APPROVED_DIGEST) == 16
+    prompts.check_registry()
+
+
+def test_changing_a_template_breaks_the_pin(monkeypatch):
+    monkeypatch.setattr(prompts, "DIRECT_V1", prompts.DIRECT_V1 + " extra")
+    monkeypatch.setitem(prompts.ROLES, "direct", prompts.DIRECT_V1)
+    with pytest.raises(DataError, match="模板被改动过"):
+        prompts.check_registry()
+
+
+def test_shared_block_requires_whole_line_verbatim_quoting():
+    """实测:缺这句时 D 在 40 份真实小结上结构性失败 3 条,V0 全部修好。"""
+    assert "Copy the whole line byte for byte" in prompts.SHARED_V1
 
 
 def test_shared_block_is_prepended_to_every_role():

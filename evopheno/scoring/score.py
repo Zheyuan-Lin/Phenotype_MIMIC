@@ -7,7 +7,8 @@ A 是 N 中给出 POS 或 NEG 的数。K 用于工程完整性与成本,N 用于
 
 import collections
 
-from ..contract import PHENOTYPES, fail, ratio, rows_digest   # noqa: F401  PHENOTYPES 供调用方用
+from ..contract import (CONTRACT_ERRORS, PHENOTYPES, TECHNICAL_ERRORS,
+                        fail, ratio, rows_digest)   # noqa: F401  PHENOTYPES 供调用方用
 
 #: 八格的固定顺序。行是金标,列是终态(§3.2)。
 CELLS = ("tp", "fn", "u1", "x1", "fp", "tn", "u0", "x0")
@@ -210,4 +211,41 @@ def completeness(rows, manifest, run):
         "missing_labels_per_note": dict(sorted(collections.Counter(
             enabled_per_doc[d] - answered_per_doc[d] for d in enabled_per_doc
         ).items())),
+    }
+
+
+# ------------------------------------- 输出修复 vs 临床收益(§05.2)
+
+#: 结构性失败的口径:终态 FAIL 且原因是合同错误码,不是技术码。
+def structural_summary(audit_rows):
+    """把输出修复与临床收益分开所需的三项计数。
+
+    §05.2:「若需要区分输出修复与临床收益,另报首次合法提案、结构失败和修复后
+    成功数」。不报这三项,两条臂的 F1 差里就混着「谁更会写引文」——实测同一份
+    临床判断能因引文写法在 D 上失败、在 V0 上修好。
+
+    D 按设计不能修复,所以 `repaired` 在 D 上恒为 0;两臂的 `structural_rejections`
+    才是可比的那一项。
+    """
+    rows = list(audit_rows)
+    total = len(rows)
+    first_valid = sum(1 for r in rows if r.get("first_proposal_valid"))
+    rejected = sum(1 for r in rows if r.get("structural_rejections"))
+    repaired = sum(1 for r in rows if r.get("repaired_after_rejection"))
+    contract_fail = sum(1 for r in rows if r["final_state"] == "FAIL"
+                        and r.get("stop_reason") in CONTRACT_ERRORS)
+    technical_fail = sum(1 for r in rows if r["final_state"] == "FAIL"
+                         and r.get("stop_reason") in TECHNICAL_ERRORS)
+    codes = collections.Counter(c for r in rows for c in r.get("rejection_codes", ()))
+    return {
+        "tasks": total,
+        "first_proposal_valid": first_valid,
+        "first_proposal_valid_rate": ratio(first_valid, total),
+        "tasks_with_structural_rejection": rejected,
+        "structural_rejection_rate": ratio(rejected, total),
+        "repaired_after_rejection": repaired,
+        "repair_rate": ratio(repaired, rejected),
+        "terminal_contract_failures": contract_fail,
+        "terminal_technical_failures": technical_fail,
+        "rejection_codes": dict(sorted(codes.items())),
     }

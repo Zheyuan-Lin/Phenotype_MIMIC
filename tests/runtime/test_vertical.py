@@ -14,6 +14,7 @@ import pytest
 
 import fixture_path
 from evopheno import DataError, Library, Scheduler, build, make_card
+from evopheno.scoring.manifest import projection
 from evopheno.runtime.budget import Budget
 from evopheno.runtime.gateway import Endpoint, Gateway, Generation
 from evopheno.runtime.loop import run_agent, run_direct
@@ -49,7 +50,7 @@ def scheduler(run_id):
                   reference_sha256="synthetic", baseline_run_id="D",
                   candidate_run_id=run_id if run_id != "D" else "V0",
                   scoring_version="EvoPheno-v1.1"))
-    return Scheduler(manifest, Library([card()]), run_id)
+    return Scheduler(projection(manifest), Library([card()]), run_id)
 
 
 def endpoint(**over):

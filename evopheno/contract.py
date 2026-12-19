@@ -18,6 +18,17 @@ PHENOTYPES = (
     "sle", "vte_complication", "vte_past",
 )
 
+#: 本轮**允许运行的分区**。取自 templates/run.json 的 `allowed_splits`。
+#:
+#: v1.1 §01.1:「首轮关闭⋯对 Val、Test 的访问」;§09:「Val 和 Test 均不在本次
+#: 启动计划内」。原先这条只写在模板的 JSON 里,代码一个闸都没有 —— manifest 里
+#: 的 split 写错一个字就会静默跑在 Test 上。解锁 val/test 必须先改合同,
+#: 所以这里是硬编码常量而不是配置项。
+ALLOWED_SPLITS = ("synthetic", "build")
+
+#: 仅供离线夹具与测试。永远不得出现在真实运行里。
+FIXTURE_SPLITS = ("fixture",)
+
 TASK_STATES = ("ENABLED", "DISABLED")
 REFERENCE_STATES = ("POS", "NEG", "MISSING")
 FINAL_STATES = ("POS", "NEG", "UNKNOWN", "FAIL")
@@ -52,6 +63,15 @@ class DataError(RuntimeError):
 
 def fail(msg):
     raise DataError(msg)
+
+
+def check_split(split, *, allow_fixture=False):
+    """分区闸。真实运行只认 ALLOWED_SPLITS。"""
+    allowed = ALLOWED_SPLITS + (FIXTURE_SPLITS if allow_fixture else ())
+    if split not in allowed:
+        fail(f"分区 {split!r} 本轮不允许运行,只允许 {list(allowed)} —— "
+             "Val 与 Test 在首轮关闭(§01.1、§09)。解锁要先改合同,不是改配置。")
+    return split
 
 
 def task_key(row):

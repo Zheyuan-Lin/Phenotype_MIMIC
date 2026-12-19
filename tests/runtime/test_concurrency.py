@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from evopheno.scoring.manifest import projection
 from evopheno import Budget, DataError, Library, Scheduler, build, make_card
 
 CARD = dict(phenotype="vte_past", definition_text="既往 DVT/PE",
@@ -30,7 +31,7 @@ def scheduler():
         meta=dict(dataset_version="v1", split="build", reference_sha256="ref",
                   baseline_run_id="r-base", candidate_run_id="r-cand",
                   scoring_version="test"))
-    return Scheduler(manifest, Library([make_card(**CARD)]), "r-base")
+    return Scheduler(projection(manifest), Library([make_card(**CARD)]), "r-base")
 
 
 def _race(calls, rounds=200):

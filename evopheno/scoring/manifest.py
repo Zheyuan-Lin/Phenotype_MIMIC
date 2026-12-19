@@ -12,11 +12,17 @@
 参考由本清单从受控参考表统一关联,并绑定版本摘要 —— 只比较缺失总数发现不了错位。
 """
 
-from ..contract import GOLD_VALUES, TASK_STATES, fail
+from ..contract import (GOLD_VALUES, TASK_STATES, check_split, fail)
 
 #: 清单必须声明的版本绑定。缺一不可 —— 报告要能回答"这个数是哪一批算的"。
 REQUIRED_META = ("dataset_version", "split", "reference_sha256",
                  "baseline_run_id", "candidate_run_id", "scoring_version")
+
+#: 两条臂**必须完全相同**的执行指纹。原先 reconcile 只核运行号、分区、键集、
+#: 金标掩码、患者归属和原文哈希 —— 定义版本、提示词摘要和模型指纹一个都不核,
+#: 于是「定义 v1 的 D」对「定义 v2 的 V0」能顺利出分。§01.1 要求每个运行锁定
+#: 模型、模板、定义,§07.1 要求两臂共用同一启用范围与参考快照。
+PAIRED_FINGERPRINT = ("definitions_sha256", "prompts_digest", "model_fingerprint")
 
 PREDICTION_FIELDS = ("run_id", "split", "doc_key", "phenotype", "final_state")
 
@@ -52,6 +58,7 @@ def build(*, scope, tasks, patient_of, reference, meta, note_sha256=None):
         fail(f"清单缺版本绑定字段 {missing_meta}")
     if meta["baseline_run_id"] == meta["candidate_run_id"]:
         fail("两个运行号相同,无法区分原版与候选")
+    check_split(meta["split"], allow_fixture=True)
 
     enabled, disabled = {}, set()
     for doc_key, phenotype, task_state in tasks:
@@ -97,11 +104,23 @@ def build(*, scope, tasks, patient_of, reference, meta, note_sha256=None):
     if empty:
         fail(f"声明了表型但清单里没有任何启用任务:{empty}")
 
+    fingerprint = {f: meta.get(f) for f in PAIRED_FINGERPRINT}
     return {"scope": scope, "keys": frozenset(enabled), "disabled": frozenset(disabled),
+            "fingerprint": fingerprint,
             "patient_of": dict(owners), "gold": gold, "meta": dict(meta),
             "k": len(enabled), "note_sha256": notes,
             "enabled_per_doc": {d: sum(1 for k in enabled if k[0] == d)
                                 for d in owners}}
+
+
+def projection(manifest):
+    """给**预测侧**的裁剪投影 —— 不含金标(§01.2)。
+
+    「传给 Scheduler 的清单必须是裁剪后的投影。不要把含金标的完整 manifest 传入
+    后只靠不访问某个键隔离。」原先 Scheduler 直接收全量清单,`manifest['gold']`
+    就在它手里 —— 能证明的只是代码里没有显式读取,不是结构上读不到。
+    """
+    return {k: v for k, v in manifest.items() if k != "gold"}
 
 
 def from_rows(rows, scope, meta=None):
