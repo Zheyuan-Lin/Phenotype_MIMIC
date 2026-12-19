@@ -20,7 +20,8 @@ import threading
 
 from ..contract import fail
 from ..skills import text as _text
-from ..skills.validate import locate_unique, submit as _submit
+from ..skills.validate import (locate_unique, submit as _submit,
+                               submit_label as _submit_label)
 from .budget import Budget, LIMIT_FIELDS  # noqa: F401  Budget 从这里再导出
 
 #: S5 的证据作用(§03.2)。工具不自动裁决,语义由模型负责。
@@ -306,6 +307,19 @@ class Workspace:
         result = _submit(proposal, self._raw, self._included,
                          self._card["no_mention"], repairable=repairable,
                          verified_ids=self._verified)
+        self._last = result
+        if self._on_submit is not None:
+            self._on_submit(result, list(self._included))
+        return result
+
+    def submit_label(self, proposal, *, request_coverage):
+        """S7 的仅标签版(Z)。**不查引文,因为 Z 的输出里没有引文。**
+
+        走的是同一个回调,所以终态、审计行和一次性都与 D 一样;
+        不同的只有"合格"的判据(实验设计 2026-12-19)。
+        """
+        self._live()
+        result = _submit_label(proposal, request_coverage=request_coverage)
         self._last = result
         if self._on_submit is not None:
             self._on_submit(result, list(self._included))

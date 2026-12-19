@@ -189,6 +189,50 @@ def _terminal_on_exhaustion(scheduler, task_key, err):
     return scheduler.commit(task_key, "FAIL", reason=reason)
 
 
+def run_zeroshot(ws, gateway, budget, scheduler, task_key, *,
+                 context_tokens=DEFAULT_CONTEXT_TOKENS):
+    """Z · 零样本 —— **只要标签**,不要引文,一次发送,不修复。
+
+    Z 与 D 的区别不是提示词措辞,是**输出合同**:
+
+    | | Z | D |
+    |---|---|---|
+    | 输出 | 仅 `label` | `label` + `basis` + `evidence` |
+    | 逐字引文 | 否 | 是 |
+    | 可能的失败 | 只有解析失败 | 解析失败 **+ 引文格式失败** |
+
+    这件事要紧,是因为 D 的引文要求会把"抄错一个空格"记成一次任务失败,于是
+    Z 作为基线时,它与 A0 的差里混着格式失败而不只是临床判断(实验设计 2026-12-19)。
+    D 保留作辅助对照(同一份正文、同一张卡、多一道证据约束),不再充当 Z。
+
+    **截断不给标签。** Z 没有引文可查,唯一能确保它看过全文的就是本次请求确实
+    带了全文;带不全就记 FAIL(CONTEXT_LOSS),不接受那个临床标签(验收项 T04)。
+    """
+    _check_budget(ws, budget, task_key)
+    units = _initial_view(ws, context_tokens=context_tokens)
+    coverage = _request_coverage(ws, units)
+    system = prompts.system_for("zeroshot")
+    user = prompts.payload(ws.read_definition(), units, coverage,
+                           confirmed_coverage=_confirmed_coverage(ws))
+
+    try:
+        action, error, receipt = _send(
+            ws, gateway, budget, system=system, user=user,
+            allowed=prompts.ALLOWED_ACTIONS["zeroshot"], task_key=task_key,
+            branch_id="Z", step_id=1, view_ids=[u["id"] for u in units])
+    except ConfigurationBlocked:
+        raise
+    except DataError as err:
+        return _terminal_on_exhaustion(scheduler, task_key, err), None
+
+    if error in ("TIMEOUT", "CONTEXT_LOSS"):
+        return _finish(ws, scheduler, task_key, None, reason=error), receipt
+    if action is None:
+        return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
+    result = ws.submit_label(action["args"], request_coverage=coverage)
+    return _finish(ws, scheduler, task_key, result), receipt
+
+
 def run_direct(ws, gateway, budget, scheduler, task_key, *,
                context_tokens=DEFAULT_CONTEXT_TOKENS):
     """D · 直接回答 —— 一次判断,不调工具,失败不再另问模型(§05.2)。"""

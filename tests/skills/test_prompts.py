@@ -41,10 +41,25 @@ def test_shared_block_requires_whole_line_verbatim_quoting():
 def test_shared_block_is_prepended_to_every_role():
     for role in prompts.ROLES:
         system = prompts.system_for(role)
-        assert system.startswith(prompts.SHARED_V1)
+        shared = prompts.SHARED_FOR.get(role, prompts.SHARED_V1)
+        assert system.startswith(shared)
         assert prompts.ROLES[role] in system
     with pytest.raises(DataError, match="未知角色"):
         prompts.system_for("optimizer")
+
+
+def test_zeroshot_asks_for_a_label_and_nothing_else():
+    """Z 的共享块里**不能有引文要求** —— 那正是 Z 与 D 的分界。
+
+    D 的共享块有九行在讲怎么引用原文。留着它们,Z 就会把"抄错一个空格"也变成
+    一次失败,于是 Z 作为基线时,它与 A0 的差里混着格式失败(实验设计 2026-12-19)。
+    """
+    system = prompts.system_for("zeroshot")
+    for citation in ("Cite exact", "Copy the whole line byte for byte",
+                     "basis", "evidence", "SUPPORT", "NO_MENTION"):
+        assert citation not in system, f"Z 的提示词里不该出现 {citation!r}"
+    assert "exactly one field: label" in system
+    assert prompts.ALLOWED_ACTIONS["zeroshot"] == ("submit",)
 
 
 def test_payload_is_one_json_object_of_pure_data():

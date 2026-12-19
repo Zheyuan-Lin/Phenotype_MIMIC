@@ -93,3 +93,6 @@ radiology_detail.csv
 # 允许的例外:空表模板与合成夹具必须能进 git
 !templates/**/*.csv
 !tests/fixtures/**/*.csv
+
+# 端点身份与凭据由受控环境注入,不进仓库(§04.1)
+scripts/slurm/env.sh

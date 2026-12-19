@@ -182,3 +182,52 @@ def submit(proposal, raw, visible_ids, no_mention="NEG", repairable=True,
                 "evidence": [], "terminal": False, "proposed_label": label}
     return {"final_state": "FAIL", "outcome": "FAIL", "error_code": code,
             "evidence": [], "terminal": True, "proposed_label": label}
+
+
+# ------------------------------------------------------------ Z · 仅标签
+
+#: Z 只接受**恰好一个** label 字段的 JSON 对象(验收项 T03)。
+LABEL_FIELDS = {"label"}
+
+#: Z 的合法标签。`FAIL` 不在其中 —— 模型不能自行提交 FAIL,那是运行时的归因。
+LABEL_VALUES = ("POS", "NEG", "UNKNOWN")
+
+
+def validate_label(proposal, *, request_coverage):
+    """Z 的提交闸门 —— **只看标签,不要引文**。
+
+    Z 与 D 的差别不在提示词措辞上,而在这里:D 要求逐字引文,因而把"抄错一个
+    空格"也变成一次失败;Z 不要求引文,所以它的失败只可能是**解析失败**,
+    不会混进引文格式失败(实验设计 2026-12-19)。
+
+    不从解释里猜标签(T03)。`{"label":"POS","reason":"…"}` 是多字段,按 SCHEMA
+    拒 —— 一旦开始容忍附加字段,就等于容忍模型自带思维链,而那不是 Z。
+
+    截断的输入不给临床标签(T04「标准全文组不得接纳未确认输入的临床标签」):
+    Z 没有引文可查,唯一能保证它看过全文的就是本次请求确实带了全文。
+
+    Returns: `(final_state, error_code)` —— 合格时 error_code 为 None。
+    """
+    if request_coverage not in ("FULL", "PARTIAL"):
+        fail(f"本次请求覆盖状态非法:{request_coverage!r}")
+    if not isinstance(proposal, dict):
+        return None, "SCHEMA"
+    if set(proposal) != LABEL_FIELDS:
+        return None, "SCHEMA"
+    label = proposal["label"]
+    if not isinstance(label, str) or label not in LABEL_VALUES:
+        return None, "SCHEMA"
+    if request_coverage != "FULL":
+        # 不是模型的错,所以不是 SCHEMA:本次请求根本没带全文。
+        return None, "CONTEXT_LOSS"
+    return label, None
+
+
+def submit_label(proposal, *, request_coverage):
+    """Z 的一次提交。**不可修复** —— Z 只有一轮,失败即终态(§05.2)。"""
+    state, code = validate_label(proposal, request_coverage=request_coverage)
+    label = proposal.get("label") if isinstance(proposal, dict) else None
+    return {"final_state": state if code is None else "FAIL",
+            "outcome": state if code is None else "FAIL",
+            "error_code": code, "evidence": [], "terminal": True,
+            "proposed_label": label if isinstance(label, str) else None}

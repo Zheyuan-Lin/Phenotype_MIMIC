@@ -183,3 +183,58 @@ def test_run_manifest_carries_the_fingerprint_for_reconcile():
     assert doc["fingerprint"]["definitions_sha256"] == "abc"
     assert doc["fingerprint"]["prompts_digest"] == prompts.APPROVED_DIGEST
     assert doc["fingerprint"]["model_fingerprint"] == "m"
+
+
+# ============================================================ Z 是独立基线
+
+def test_zeroshot_cannot_fail_on_citation_format():
+    """Z 的失败只可能是解析失败,**不可能是引文格式失败**。
+
+    这是 Z 与 D 的分界,也是 Z 必须有独立执行路径的理由:D 要求逐字引文,
+    "抄错一个空格"就记一次任务失败,于是 Z 作为基线时,它与 A0 的差里混着
+    格式失败而不只是临床判断(实验设计 2026-12-19)。
+    """
+    from evopheno.skills.validate import submit as submit_d
+    from evopheno.skills.validate import submit_label
+
+    # 真实小结里 8.6% 的行带有行内连续空格(2026-12-19 实测)。模型把它们收成
+    # 一个空格,临床判断完全正确,D 上却是一次 BAD_QUOTE。
+    raw = "Past medical  history: DVT."
+    quoted = {"label": "POS", "basis": "SUPPORT",
+              "evidence": [{"unit": "L0001",
+                            "quote": "Past medical history: DVT."}]}
+    assert submit_d(quoted, raw, ["L0001"], "NEG", repairable=False,
+                    verified_ids=["L0001"])["error_code"] == "BAD_QUOTE"
+    # Z 上同一个判断只报标签,没有可抄错的东西
+    assert submit_label({"label": "POS"},
+                        request_coverage="FULL")["final_state"] == "POS"
+
+
+def test_zeroshot_refuses_a_clinical_label_on_a_truncated_request():
+    """Z 没有引文可查,所以"看过全文"只能靠本次请求确实带了全文(验收项 T04)。"""
+    from evopheno.skills.validate import submit_label
+
+    out = submit_label({"label": "NEG"}, request_coverage="PARTIAL")
+    assert (out["final_state"], out["error_code"]) == ("FAIL", "CONTEXT_LOSS")
+
+
+def test_zeroshot_does_not_guess_a_label_out_of_an_explanation():
+    """T03:只接受**恰有** label 的对象。多一个字段就是多一个字段。"""
+    from evopheno.skills.validate import submit_label
+
+    for proposal in ({"label": "POS", "reason": "mentions DVT"},
+                     {"label": "POS", "basis": "SUPPORT", "evidence": []},
+                     {"label": "FAIL"}, {"label": "pos"}, "POS"):
+        out = submit_label(proposal, request_coverage="FULL")
+        assert out["error_code"] == "SCHEMA", proposal
+
+
+def test_the_two_arms_share_everything_but_the_output_contract():
+    """同一份正文、同一张卡、同一个首屏 —— 差别只在输出合同上。"""
+    from evopheno.runtime.loop import run_direct, run_zeroshot
+    import inspect
+
+    for fn in (run_zeroshot, run_direct):
+        names = list(inspect.signature(fn).parameters)
+        assert names[:5] == ["ws", "gateway", "budget", "scheduler", "task_key"]
+        assert "context_tokens" in names

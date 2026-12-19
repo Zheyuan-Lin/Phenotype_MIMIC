@@ -342,3 +342,19 @@ def test_the_opening_view_is_budgeted_on_the_rendered_payload():
     # 渲染后的载荷必须落在预算之内 —— 这正是原先不成立的那一条
     assert rendered <= 4000 * 4 + FRAME_BYTES
     assert LINE_OVERHEAD_BYTES > 0
+
+
+def test_a_whitespace_only_line_is_not_an_evidence_unit():
+    """纯空白行带不了引文,就不该算证据单元。
+
+    Build 的 160,368 个单元里原有 12,860 个(8.0%)是纯空白,515/516 份小结的
+    第一个证据单元就是空白行。它们占上下文、进 `coverage()` 的完整性分母,
+    却永远引不出东西 —— "读全了"于是包含了一批读不出东西的行(2026-12-19)。
+    """
+    from evopheno.skills.text import all_units, coverage, units
+
+    raw = "Stable.\n   \n\nDVT noted.\n"
+    assert [u["id"] for u in all_units(raw)] == ["L0001", "L0002", "L0003", "L0004"]
+    # L0002 只有空格,L0003 是空行 —— 两者都不是证据单元,但编号都还在
+    assert [u["id"] for u in units(raw)] == ["L0001", "L0004"]
+    assert coverage(raw, ["L0001", "L0004"])["complete"] is True

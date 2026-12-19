@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E01-Z · Zero-shot(D 臂)采集驱动。
+"""E01-Z · Zero-shot 采集驱动。
 
     # T02 实长预检 —— 不需要端点,不发任何请求
     python3 scripts/zeroshot.py --split build --measure
@@ -13,6 +13,13 @@
 每个任务是**一份小结 × 一个表型**:独立上下文、一次发送、不调工具、不修复
 (验收项 Z01)。正文只在受控区内读,只进工作区和发往白名单端点,**不打印、
 不写日志、不进摘要** —— 本脚本的全部输出都是聚合数字。
+
+两条臂:
+
+* `--arm Z`(默认)**只要标签**。这是正式基线。
+* `--arm D` 另要逐字引文。**辅助对照**,不作基线 —— 它的引文要求会把"抄错一个
+  空格"记成一次任务失败,于是 Z 与 A0 的差里会混进格式失败而不只是临床判断
+  (实验设计 2026-12-19)。
 """
 
 import argparse
@@ -30,13 +37,14 @@ from evopheno import DataError, Library, Scheduler, build          # noqa: E402
 from evopheno.contract import PHENOTYPES, fail                     # noqa: E402
 from evopheno.runtime.budget import Budget                         # noqa: E402
 from evopheno.runtime.gateway import Endpoint, Gateway, Generation  # noqa: E402
-from evopheno.runtime.loop import run_direct                       # noqa: E402
+from evopheno.runtime.loop import run_direct, run_zeroshot          # noqa: E402
 from evopheno.scoring.manifest import projection                   # noqa: E402
 from evopheno.skills import prompts                                # noqa: E402
 from evopheno.skills.text import digest                            # noqa: E402
 
 #: 干跑回复的类型。**都不是**模型输出,只用来证明各条分支都走得通。
-STUB_KINDS = ("verbatim", "no_mention", "bad_quote", "malformed")
+STUB_KINDS = ("label", "verbatim", "no_mention", "bad_quote", "malformed",
+              "chatty")
 
 
 # ------------------------------------------------------------------ 受控区
@@ -181,7 +189,12 @@ def make_stub(kind):
         # 第一行**有实际内容**的行。`units()` 把只含空格的行也算证据单元,
         # 而只含空格的引文会被校验器按 SCHEMA 拒掉 —— 那是桩选错了行,不是链路坏。
         first = next((u for u in lines if u.get("text", "").strip()), {})
-        if kind == "malformed":
+        if kind == "label":
+            reply = json.dumps({"label": "NEG"})
+        elif kind == "chatty":
+            # Z 不从解释里猜标签(T03):多一个字段就按 SCHEMA 拒。
+            reply = json.dumps({"label": "POS", "reason": "mentions it"})
+        elif kind == "malformed":
             reply = "not json at all"
         elif kind == "bad_quote":
             reply = json.dumps({"label": "POS", "basis": "SUPPORT", "evidence": [
@@ -218,8 +231,11 @@ def make_gateway(args, run_id):
     hosts = tuple(h for h in os.environ.get("EVO_ALLOWED_HOSTS", "").split(",") if h)
     if not hosts:
         fail("EVO_ALLOWED_HOSTS 未设 —— 空白名单等于不设限")
+    # 接口种类按别名注入:medgemma-27b **只有 completions**,而 completions 下
+    # 两段提示怎么拼本身就是模板,所以它的 TEMPLATE 要单记一版(§04.2)。
+    api = os.environ.get(prefix + "API", "chat").strip() or "chat"
     endpoint = Endpoint(alias=args.alias, served_model_id=need["MODEL"],
-                        base_url=need["ROUTE"], api="chat",
+                        base_url=need["ROUTE"], api=api,
                         adapter_mode="json_action",
                         service_revision=need["REVISION"], allowed_hosts=hosts)
     return Gateway(endpoint, Generation(temperature=0.0, max_output_tokens=256,
@@ -241,10 +257,11 @@ def collect(root, args, library, roster_rows, manifest):
             scheduler.budget(lease, model_requests=1, tool_steps=0,
                              input_tokens=args.input_tokens,
                              output_tokens=args.output_tokens)
+            runner = run_zeroshot if args.arm == "Z" else run_direct
             with scheduler.workspace(lease, raw) as ws:
-                state, _ = run_direct(ws, gateway, scheduler._budget[key],
-                                      scheduler, key,
-                                      context_tokens=args.context_tokens)
+                state, _ = runner(ws, gateway, scheduler._budget[key],
+                                  scheduler, key,
+                                  context_tokens=args.context_tokens)
             tally[state] = tally.get(state, 0) + 1
     return scheduler, tally
 
@@ -258,7 +275,7 @@ def seal(scheduler, library, args, target):
         writer.writeheader()
         writer.writerows(rows)
     (target / "run_manifest.json").write_text(json.dumps({
-        "run_id": args.run_id, "split": args.split, "arm": "D",
+        "run_id": args.run_id, "split": args.split, "arm": args.arm,
         "model_alias": args.alias, "dry_run": args.dry_run,
         "definitions": library.revisions(),
         "definitions_sha256": hashlib.sha256(json.dumps(
@@ -289,14 +306,17 @@ def main():
     ap.add_argument("--measure", action="store_true", help="只做 T02 实长预检")
     ap.add_argument("--dry-run", action="store_true",
                     help="真实正文走完整链路,回复由本地桩给出")
-    ap.add_argument("--stub", default="verbatim", choices=STUB_KINDS,
-                    help="干跑回复的类型。verbatim 走最严的一条:逐字引文")
+    ap.add_argument("--arm", default="Z", choices=("Z", "D"),
+                    help="Z=仅标签(正式基线);D=另要逐字引文(辅助对照)")
+    ap.add_argument("--stub", default=None, choices=STUB_KINDS,
+                    help="干跑回复的类型。缺省按臂选:Z 用 label,D 用 verbatim")
     ap.add_argument("--out", default=None, help="封存目录")
     ap.add_argument("--context-tokens", type=int, default=8192)
     ap.add_argument("--input-tokens", type=int, default=32768)
     ap.add_argument("--output-tokens", type=int, default=512)
     args = ap.parse_args()
-    args.run_id = args.run_id or ("Z-dry" if args.dry_run else "Z")
+    args.run_id = args.run_id or (f"{args.arm}-dry" if args.dry_run else args.arm)
+    args.stub = args.stub or ("label" if args.arm == "Z" else "verbatim")
 
     root = load_root()
     library = load_cards(args.cards)

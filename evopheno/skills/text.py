@@ -48,8 +48,15 @@ def all_units(raw):
 
 
 def units(raw):
-    """非空证据单元。空行有编号但不在这里。"""
-    return [u for u in all_units(raw) if u["end"] > u["start"]]
+    """证据单元 —— **能承载引文的行**。空行和纯空白行有编号,但不在这里。
+
+    原先只按字节长度判非空,于是只含空格的行也算证据单元:Build 的 160,368 个
+    单元里有 12,860 个(8.0%)是纯空白,515/516 份小结的**第一个**证据单元就是
+    空白行(2026-12-19 的实测)。这些行永远带不了引文 —— 引纯空白会被校验器按
+    SCHEMA 拒 —— 却照常占上下文,还照常进 `coverage()` 的完整性分母,
+    于是"读全了"包含了一批根本读不出东西的行。
+    """
+    return [u for u in all_units(raw) if u["text"].strip()]
 
 
 def search(raw, queries):

@@ -148,7 +148,10 @@ def parse_action(text, mode, allowed_actions, tool_calls=()):
     if parsed is None:
         return None, "SCHEMA"
     # D 直接作答:回复就是提案本身,适配器把它封装为 submit(§05.2)。
-    if set(parsed) == {"label", "basis", "evidence"}:
+    # Z 只给 `label` 一个字段,同样是直接作答 —— 封装形状不同,但都不是动作对象。
+    # **只按形状封装,不补字段**:`{"label":"POS","reason":"…"}` 原样往下传,
+    # 由校验器按 SCHEMA 拒,而不是在这里被悄悄修成合法提案(验收项 T03)。
+    if set(parsed) in ({"label", "basis", "evidence"}, {"label"}):
         parsed = {"action": "submit", "args": parsed}
     if set(parsed) != {"action", "args"}:
         return None, "SCHEMA"
