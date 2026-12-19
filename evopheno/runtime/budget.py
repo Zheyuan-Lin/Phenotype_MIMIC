@@ -67,21 +67,31 @@ class Budget:
             return {f: self.caps[f] - self.used[f] - self.reserved[f]
                     for f in BUDGET_FIELDS}
 
-    def _take(self, field, amount, bucket):
-        if field not in BUDGET_FIELDS:
-            fail(f"预算字段未知:{field!r}")
-        _positive_int(amount, f"{field} 的消费量")
+    def _take_all(self, wants, bucket):
+        """**一次性**占用多项额度。任一项不够就一项都不占。
+
+        原先逐项占用,第三项失败时前两项已经扣下去了(审查 2026-12-18 实测);
+        调用方看到 DataError 却不知道额度已经少了一块。
+        """
+        for field, amount in wants.items():
+            if field not in BUDGET_FIELDS:
+                fail(f"预算字段未知:{field!r}")
+            _positive_int(amount, f"{field} 的消费量")
         with self._lock:
-            if self.used[field] + self.reserved[field] + amount > self.caps[field]:
+            short = [(f, a) for f, a in wants.items()
+                     if self.used[f] + self.reserved[f] + a > self.caps[f]]
+            if short:
+                field, amount = short[0]
                 fail(f"{field} 预算耗尽(上限 {self.caps[field]},已用 "
                      f"{self.used[field]},预留 {self.reserved[field]},"
                      f"本次 {amount})—— 资源耗尽不能自动选择任意草稿,"
                      "也不能伪装成临床不确定")
-            bucket[field] += amount
+            for field, amount in wants.items():
+                bucket[field] += amount
 
     def spend(self, field, amount=1):
         """直接记为已用。工具步这类立即发生、用量已知的动作走这里。"""
-        self._take(field, amount, self.used)
+        self._take_all({field: amount}, self.used)
 
     # -------------------------------------------------------- 预留与结算
 
@@ -92,11 +102,12 @@ class Budget:
         退出时若未调用 `settle`,预留**保留不释放**:那是"已发出但用量未知"的
         状态,不能当成没花。只有 `cancel()` 能撤销,且仅限可证明未发出。
         """
-        self._take("model_requests", requests, self.reserved)
+        wants = {"model_requests": requests}
         for field, amount in (("input_tokens", input_tokens),
                               ("output_tokens", output_tokens)):
             if amount:
-                self._take(field, amount, self.reserved)
+                wants[field] = amount
+        self._take_all(wants, self.reserved)          # 全有或全无
         ticket = _Ticket(self, requests, input_tokens, output_tokens)
         try:
             yield ticket
@@ -116,7 +127,12 @@ class _Ticket:
         self._done = False
 
     def settle(self, *, input_tokens=None, output_tokens=None):
-        """按真实用量结算,释放未用预留。未知的那项**保留预留**。"""
+        """按真实用量结算,释放未用预留。未知的那项**保留预留**。
+
+        一次预留只结算一次 —— 重复结算会把同一笔用量记两遍(审查 2026-12-18)。
+        """
+        if self._done:
+            fail("这笔预留已经结算或撤销过 —— 每个 request_id 只结算一次")
         actual = {"model_requests": self._held["model_requests"],
                   "input_tokens": input_tokens, "output_tokens": output_tokens}
         with self._budget._lock:
@@ -133,6 +149,8 @@ class _Ticket:
 
     def cancel(self):
         """撤销预留。**仅限能证明请求未发出**(§02.3)。"""
+        if self._done:
+            fail("这笔预留已经结算或撤销过")
         with self._budget._lock:
             for field, held in self._held.items():
                 self._budget.reserved[field] -= held
@@ -140,12 +158,9 @@ class _Ticket:
             self._done = True
 
     def _close(self):
-        if self._done:
-            return
-        # 既没结算也没撤销 —— 当成"已发出、用量未知",预留不释放。
-        with self._budget._lock:
-            for field, held in self._held.items():
-                if field != "model_requests" and held:
-                    self._budget.reserved[field] -= held
-                    self._held[field] = 0
+        """既没结算也没撤销 —— 当成"已发出、用量未知",**三项预留全部保留**。
+
+        原先只留请求数、把 token 预留放掉了(审查 2026-12-18)。用量未知时放掉
+        token 预留等于默认它没花 token,而 `hold_reservation` 要的正是相反。
+        """
         self._done = True

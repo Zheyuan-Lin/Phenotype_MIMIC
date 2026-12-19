@@ -9,7 +9,6 @@
 """
 
 import json
-import re
 
 from ..contract import fail
 
@@ -23,7 +22,59 @@ API_KINDS = ("chat", "completions")
 ACTIONS = ("read_definition", "read_note", "search_note", "read_context",
            "record_evidence", "review", "submit", "return_review")
 
-_JSON_OBJECT = re.compile(r"\{.*\}", re.DOTALL)
+def _no_duplicate_keys(pairs):
+    """json.loads 的 object_pairs_hook:**重复键一律拒绝**。
+
+    默认行为是"后者覆盖前者",于是 `{"action":"submit","action":"read_note"}`
+    会被静默读成 read_note(审查 2026-12-18)。两个 action 哪个算数不该由
+    解析器的实现细节决定。
+    """
+    seen = {}
+    for key, value in pairs:
+        if key in seen:
+            raise ValueError(f"duplicate key {key!r}")
+        seen[key] = value
+    return seen
+
+
+def _sole_object(text):
+    """整段回复必须**恰好是一个 JSON 对象**,前后不能有散文。
+
+    原先用正则在任意文本里捞第一个 `{...}`,于是"Maybe this? {…}"也能过
+    (审查 2026-12-18)。模型在对象外面写的东西是未定义行为,不是动作。
+    """
+    stripped = (text or "").strip()
+    if not stripped.startswith("{") or not stripped.endswith("}"):
+        return None
+    try:
+        parsed = json.loads(stripped, object_pairs_hook=_no_duplicate_keys)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
+#: 原生工具模式下给服务的工具签名。两种模式**输出同一动作枚举**,
+#: 所以这里只描述参数,语义仍由 03 §2 的工具协议定义。
+TOOL_SCHEMAS = {
+    "read_definition": {},
+    "read_note": {"unit_ids": "array", "cursor": "string"},
+    "search_note": {"queries": "array", "cursor": "integer"},
+    "read_context": {"anchor": "string", "radius": "integer"},
+    "record_evidence": {"unit": "string", "quote": "string", "role": "string"},
+    "review": {"question": "string", "evidence_ids": "array"},
+    "submit": {"label": "string", "basis": "string", "evidence": "array"},
+    "return_review": {"finding": "string", "evidence": "array"},
+}
+
+
+def tool_definitions(allowed_actions):
+    """native_tools 模式的 `tools` 载荷。"""
+    return [{"type": "function",
+             "function": {"name": name,
+                          "parameters": {"type": "object",
+                                         "properties": {k: {"type": v} for k, v
+                                                        in TOOL_SCHEMAS[name].items()}}}}
+            for name in allowed_actions if name in TOOL_SCHEMAS]
 
 
 def path_for(api):
@@ -61,7 +112,7 @@ def reply_text(body, api):
     return first.get("text") or "", None
 
 
-def parse_action(text, mode, allowed_actions):
+def parse_action(text, mode, allowed_actions, tool_calls=()):
     """回复 -> 一个动作,或可修复的协议错误。
 
     返回 `(action, error_code)`。**v1.1 每回合只解析一个动作**,多个动作返回
@@ -70,16 +121,23 @@ def parse_action(text, mode, allowed_actions):
     """
     if mode not in ADAPTER_MODES:
         fail(f"适配模式非法:{mode!r},只允许 {list(ADAPTER_MODES)}")
-    found = _JSON_OBJECT.findall(text or "")
-    if not found:
-        return None, "SCHEMA"
-    if len(found) > 1:
-        return None, "SCHEMA"          # 一回合一个动作
-    try:
-        parsed = json.loads(found[0])
-    except json.JSONDecodeError:
-        return None, "SCHEMA"
-    if not isinstance(parsed, dict):
+    if mode == "native_tools":
+        if len(tool_calls) != 1:
+            return None, "SCHEMA"          # 一回合一个动作
+        call = (tool_calls[0] or {}).get("function") or {}
+        name = call.get("name")
+        try:
+            args = json.loads(call.get("arguments") or "{}",
+                              object_pairs_hook=_no_duplicate_keys)
+        except (json.JSONDecodeError, ValueError):
+            return None, "SCHEMA"
+        if name not in ACTIONS or name not in allowed_actions \
+                or not isinstance(args, dict):
+            return None, "SCHEMA"
+        return {"action": name, "args": args}, None
+
+    parsed = _sole_object(text)
+    if parsed is None:
         return None, "SCHEMA"
     # D 直接作答:回复就是提案本身,适配器把它封装为 submit(§05.2)。
     if set(parsed) == {"label", "basis", "evidence"}:

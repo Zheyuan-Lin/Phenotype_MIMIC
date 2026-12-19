@@ -118,7 +118,11 @@ def validate(proposal, raw, visible_ids, no_mention="NEG", verified_ids=None):
     # ---- 3. 可见性 ----
     by_id = {u["id"]: u for u in units(raw)}
     visible = {i for i in visible_ids if i in by_id}     # 集合:重复 id 不算多读
-    if any(item["unit"] not in visible for item in evidence):
+    verified = {i for i in (verified_ids or ()) if i in by_id}
+    # §03.3 第 4 条:「终态引用必须来自父任务核实过的原文」。展示过还不够 ——
+    # 引一行却无法证明它真的发给了模型,事后就无从复查(审查 2026-12-18)。
+    citable = visible & verified
+    if any(item["unit"] not in citable for item in evidence):
         return "FAIL", "OUT_OF_VIEW", []
 
     # ---- 4. 原句逐字一致;5. 唯一定位 ----
@@ -143,7 +147,6 @@ def validate(proposal, raw, visible_ids, no_mention="NEG", verified_ids=None):
         # 「已读完整原文」是 NO_MENTION 的前提,按**精确集合**比,且比的是
         # `verified` 不是 `included`:展示过不等于确认发给模型且未截断(§03.3)。
         # 覆盖未知(verified_ids=None)时一律当作未读全 —— 空集合永远不是 FULL。
-        verified = set(verified_ids or ())
         if not by_id or verified != set(by_id):
             return "FAIL", "PARTIAL_ABSENCE", []
 

@@ -68,6 +68,7 @@ def test_opposite_commits_cannot_both_report_success():
         lease = sched.claim(KEY)
         with sched.workspace(lease, RAW, Budget(tool_steps=4)) as ws:
             ws.read_note()
+            ws.confirm_sent(["L0001", "L0002"], truncated=False)
             ws.submit({"label": "POS", "basis": "SUPPORT",
                        "evidence": [{"unit": "L0001", "quote": "Prior DVT."}]})
         results = _race([lambda: sched.commit(KEY, "POS"),
@@ -84,6 +85,7 @@ def test_two_identical_commits_are_both_accepted_as_one_row():
     lease = sched.claim(KEY)
     with sched.workspace(lease, RAW, Budget(tool_steps=4)) as ws:
         ws.read_note()
+        ws.confirm_sent(["L0001", "L0002"], truncated=False)
         ws.submit({"label": "POS", "basis": "SUPPORT",
                    "evidence": [{"unit": "L0001", "quote": "Prior DVT."}]})
     commit = lambda: sched.commit(KEY, "POS")                 # noqa: E731

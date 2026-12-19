@@ -127,10 +127,14 @@ class Scheduler:
         return self._budget[key]
 
     def _resolve(self, holder):
-        """接受 Lease 或任务键,返回任务键并核对凭证仍然有效。
+        with self._lock:
+            return self._resolve_locked(holder)
 
-        键也能用,因为可信执行器就在同一进程里;但凭证**过期就不认** ——
-        终态写下后凭证即失效,过期持有者禁止写入。
+    def _resolve_locked(self, holder):
+        """接受 Lease 或任务键,返回任务键并核对凭证仍然有效。**调用方须持锁。**
+
+        键也能用,因为可信执行器就在同一进程里;但凭证**过期或不属于本调度器就
+        不认** —— 终态写下后凭证即失效,过期持有者禁止写入。
         """
         if isinstance(holder, Lease):
             if self._lease.get(holder.key) is not holder:
@@ -148,25 +152,39 @@ class Scheduler:
         正文由调用方从受控区按 doc_key 单篇取,**不列目录**。同一任务只发一次 ——
         第二次会把预算清零。
         """
-        key = self._resolve(holder)
-        if self.state.get(key) != RUNNING:
-            fail(f"{key[0]}/{key[1]} 尚未领取(当前 {self.state.get(key)})")
-        if key in self._issued:
-            fail(f"{key[0]}/{key[1]} 已发过工作区 —— 同一任务只能有一份预算,"
-                 "再发一个等于把耗尽的额度清零")
+        with self._lock:
+            key = self._resolve_locked(holder)
+            if self.state.get(key) != RUNNING:
+                fail(f"{key[0]}/{key[1]} 尚未领取(当前 {self.state.get(key)})")
+            if key in self._issued:
+                fail(f"{key[0]}/{key[1]} 已发过工作区 —— 同一任务只能有一份预算,"
+                     "再发一个等于把耗尽的额度清零")
+            # 检查、构造、登记全在同一段临界区里。登记放在锁外会让两个线程同时
+            # 通过检查(审查 2026-12-18 用 Library.read 上的屏障强制出过这个交错);
+            # 放在构造**之前**则会让一次被拒的签发(坏哈希、空正文)白占掉唯一名额。
+            return self._issue_locked(key, raw, budget)
+
+    def _issue_locked(self, key, raw, budget):
+        """**调用方须持锁。** 构造成功才登记,所以被拒的签发不占名额。"""
         notes = self.manifest.get("note_sha256")
         if notes is not None and key[0] not in notes:
             fail(f"清单声明要核验原文版本,但缺 {key[0]} 的哈希 —— "
                  "摘要缺失或不一致都应阻断批次,不能跳过校验")
-        allowance = budget if budget is not None else self._budget.get(key)
+        registered = self._budget.get(key)
+        if registered is not None and budget is not None and budget is not registered:
+            fail(f"{key[0]}/{key[1]} 已登记预算(上限 {registered.caps}),"
+                 "不接受另一份 —— 整个任务只有一份额度,换一份等于把耗尽的清零")
+        allowance = registered if registered is not None else budget
         if allowance is None:
             fail(f"{key[0]}/{key[1]} 没有预算 —— 先调 Scheduler.budget(lease, …)。"
                  "不给默认值是刻意的:悄悄发一份全 0 或无限的额度都会让"
                  "「预算耗尽」这件事失去意义")
-        self._budget.setdefault(key, allowance)
         ws = Workspace(key[0], raw, self.library.read(key[1]), allowance,
                        note_sha256=notes[key[0]] if notes else None,
                        on_submit=lambda result, shown: self._record(key, result, shown))
+        # 登记放在构造**之后**:一次被拒的签发(坏哈希、空正文)不该占掉唯一名额,
+        # 也不该把它带来的预算登记成这个任务的那一份。
+        self._budget.setdefault(key, allowance)
         self._issued.add(key)
         return ws
 
@@ -176,8 +194,10 @@ class Scheduler:
         语义标签必须来自一次通过校验的提交 —— **不信任 outcome 字符串**。
         技术失败不需要回执:超时本来就没有合格提案。
         """
-        key = lease_or_key.key if isinstance(lease_or_key, Lease) else lease_or_key
+        # 原先只从凭证里取出 key 就不管了,于是另一个调度器的凭证也能写进来
+        # (审查 2026-12-18)。所有权必须**在写事务里**核。
         with self._lock:
+            key = self._resolve_locked(lease_or_key)
             if key not in self.state:
                 fail(f"{key} 不在预期任务清单里")
             if outcome not in FINAL_STATES:
@@ -218,7 +238,12 @@ class Scheduler:
 
         合格的提交留下校验回执,commit 只认它;不合格的只留最后一次错误码,
         供审计表里的 `last_validation_error`。
+
+        **终态写下后证据就冻结了。** 原先终态之后再提交仍会改掉回执里的摘要,
+        于是审计表在出表后还会变(审查 2026-12-18)。
         """
+        if key in self.terminal:
+            fail(f"{key[0]}/{key[1]} 已有终态,证据已冻结,不接受新的提交")
         if result.get("final_state") in (None, "FAIL"):
             self._receipt.setdefault(key, {})["error_code"] = result.get("error_code")
             return None

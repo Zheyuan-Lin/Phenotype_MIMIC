@@ -18,8 +18,20 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from ..contract import fail
+from ..contract import DataError, fail
 from . import adapters
+
+
+class ConfigurationBlocked(DataError):
+    """配置层面的失败 —— 授权、服务 ID 漂移、模板不兼容。
+
+    §04.4:这类**阻断该配置**,排查后新建运行,**不是一次任务失败**。
+    所以它不该被循环接住变成一行 FAIL。
+    """
+
+
+class ServiceUnavailable(RuntimeError):
+    """服务暂时不可达。**任务局部失败**,由循环写成一行 FAIL(TIMEOUT)。"""
 
 #: 04 §1 的候选别名。**这些是别名,不是端点** —— 真实配置由受控环境注入。
 MODEL_ALIASES = {
@@ -35,9 +47,15 @@ ENDPOINT_FIELDS = ("alias", "served_model_id", "base_url", "api",
 
 
 class Endpoint:
-    """一个已核准的端点。构造即校验,之后不可变。"""
+    """一个已核准的端点。构造即校验,**之后真的不可变**。
 
-    __slots__ = ENDPOINT_FIELDS + ("allowed_hosts", "adapter_revision")
+    原先 `base_url` 可以直接赋值换掉(审查 2026-12-18)—— 已核准的配置被改成
+    另一个目的地,而白名单只在构造时查过一次。现在属性只读,且发送前**再验一次
+    最终目的地**:冻结配置和校验落点是两件事,都要做。
+    """
+
+    __slots__ = tuple(f"_{f}" for f in ENDPOINT_FIELDS) + \
+        ("_allowed_hosts", "_adapter_revision")
 
     def __init__(self, *, alias, served_model_id, base_url, api, adapter_mode,
                  service_revision, allowed_hosts, adapter_revision="v1.1"):
@@ -57,11 +75,34 @@ class Endpoint:
             if not isinstance(value, str) or not value.strip():
                 fail(f"{name} 必须由受控环境给出,收到 {value!r} —— "
                      "服务 ID 漂移会让两个运行不可比")
-        self.alias, self.served_model_id = alias, served_model_id
-        self.base_url, self.api = base_url.rstrip("/"), api
-        self.adapter_mode, self.service_revision = adapter_mode, service_revision
-        self.allowed_hosts = tuple(allowed_hosts)
-        self.adapter_revision = adapter_revision
+        object.__setattr__(self, "_alias", alias)
+        object.__setattr__(self, "_served_model_id", served_model_id)
+        object.__setattr__(self, "_base_url", base_url.rstrip("/"))
+        object.__setattr__(self, "_api", api)
+        object.__setattr__(self, "_adapter_mode", adapter_mode)
+        object.__setattr__(self, "_service_revision", service_revision)
+        object.__setattr__(self, "_allowed_hosts", tuple(allowed_hosts))
+        object.__setattr__(self, "_adapter_revision", adapter_revision)
+
+    def __setattr__(self, name, value):
+        fail(f"端点已冻结,不能改 {name} —— 已核准的配置被改成另一个目的地,"
+             "白名单却只在构造时查过一次")
+
+    alias = property(lambda self: self._alias)
+    served_model_id = property(lambda self: self._served_model_id)
+    base_url = property(lambda self: self._base_url)
+    api = property(lambda self: self._api)
+    adapter_mode = property(lambda self: self._adapter_mode)
+    service_revision = property(lambda self: self._service_revision)
+    allowed_hosts = property(lambda self: self._allowed_hosts)
+    adapter_revision = property(lambda self: self._adapter_revision)
+
+    def check_destination(self, url):
+        """发送前核对最终落点。冻结之外**再查一次** —— 两道都要。"""
+        host = urllib.parse.urlparse(url).hostname
+        if host not in self._allowed_hosts:
+            fail(f"目的地 {host!r} 不在白名单 {list(self._allowed_hosts)} 内")
+        return url
 
     @property
     def url(self):
@@ -139,14 +180,34 @@ class Gateway:
         body = {**adapters.render(self.endpoint.api, system, user),
                 "model": self.endpoint.served_model_id,
                 **self.generation.payload()}
+        if self.endpoint.adapter_mode == "native_tools":
+            body["tools"] = adapters.tool_definitions(allowed_actions)
 
-        with budget.reserve(1) as ticket:
+        url = self.endpoint.check_destination(self.endpoint.url)
+        # token 也要预留 —— 原先只预留请求数,1 token 的上限下实际用量会把余额
+        # 冲成负数(审查 2026-12-18)。估不准就按输出上限留,结算时退回多的。
+        estimate = _estimate_input_tokens(body)
+        reserve_out = self.generation.applied.get("max_output_tokens", 0)
+        with budget.reserve(1, input_tokens=estimate,
+                            output_tokens=reserve_out) as ticket:
             try:
-                reply = self._transport(self.endpoint.url, body, self.timeout)
-            except urllib.error.URLError as err:
+                reply = self._transport(url, body, self.timeout)
+            except urllib.error.HTTPError as err:
+                if err.code in (401, 403):
+                    # 授权失败是**配置问题**,阻断该配置,不记成一次任务失败
+                    raise ConfigurationBlocked(
+                        f"服务返回 {err.code} —— 未授权。阻断该配置,"
+                        "排查后新建运行,不得当成一次模型错误") from err
+                receipt.update(error_code="TIMEOUT", http_status=err.code,
+                               finish_reason=None, ended_at=time.time())
+                self.receipts.append(receipt)
+                return None, "TIMEOUT", receipt
+            except (urllib.error.URLError, TimeoutError, OSError) as err:
                 # 预留**不撤销** —— 无法证明未发出,超时不视作免费(§02.3)。
+                # 把请求数结算成"确实发了一次",token 保持未知预留。
+                ticket.settle()
                 receipt.update(error_code="TIMEOUT", finish_reason=None,
-                               ended_at=time.time())
+                               ended_at=time.time(), transport_error=type(err).__name__)
                 self.receipts.append(receipt)
                 return None, "TIMEOUT", receipt
             usage = reply.get("usage") or {}
@@ -160,14 +221,20 @@ class Gateway:
                        usage={"input_tokens": usage.get("prompt_tokens"),
                               "output_tokens": usage.get("completion_tokens"),
                               "reasoning_tokens": usage.get("reasoning_tokens"),
-                              "source": "service", "complete": finish is not None},
+                              "source": "service" if usage else "missing",
+                              # 服务没给用量就是不完整 —— 原先只看 finish_reason,
+                              # 于是空 usage 也被标成 complete(审查 2026-12-18)
+                              "complete": bool(usage)
+                              and usage.get("prompt_tokens") is not None
+                              and usage.get("completion_tokens") is not None},
                        had_reasoning=bool(reasoning),
                        # 只有服务明确说正常收尾才敢说没截断
                        truncated=False if finish == "stop" else
                        (True if finish == "length" else None))
         if receipt["served_model_id"] and \
                 receipt["served_model_id"] != self.endpoint.served_model_id:
-            fail(f"服务返回的模型 ID 是 {receipt['served_model_id']!r},"
+            raise ConfigurationBlocked(
+                 f"服务返回的模型 ID 是 {receipt['served_model_id']!r},"
                  f"配置是 {self.endpoint.served_model_id!r} —— 服务 ID 漂移,"
                  "阻断该配置,排查后新建运行")
         if receipt["truncated"]:
@@ -176,10 +243,30 @@ class Gateway:
             return None, "CONTEXT_LOSS", receipt
 
         action, error = adapters.parse_action(
-            text, self.endpoint.adapter_mode, allowed_actions)
+            text, self.endpoint.adapter_mode, allowed_actions,
+            tool_calls=_tool_calls(reply, self.endpoint.api))
         receipt["error_code"] = error
         self.receipts.append(receipt)
         return action, error, receipt
+
+
+def _estimate_input_tokens(body):
+    """发送前的输入估计。按字符数保守折算 —— 真实值由服务回执校正。
+
+    §04.3 第 1 步要求「计算真实聊天模板和工具定义占用」。这里给的是上界估计,
+    不是精确计数;结算时按服务报的 prompt_tokens 退回多预留的部分。
+    """
+    import json as _json
+    text = _json.dumps(body, ensure_ascii=False)
+    return max(1, len(text) // 3)
+
+
+def _tool_calls(reply, api):
+    """原生工具调用。chat 接口把它放在 message.tool_calls。"""
+    if api != "chat":
+        return ()
+    message = ((reply.get("choices") or [{}])[0].get("message") or {})
+    return tuple(message.get("tool_calls") or ())
 
 
 def _post(url, payload, timeout):

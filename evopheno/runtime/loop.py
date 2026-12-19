@@ -11,8 +11,9 @@ D 不是历史上的多标签 zero-shot。它是受同一证据合同约束的�
 一个终态;不得事后按金标选草稿、截断运行或删除失败。本文件任何地方都读不到金标。
 """
 
-from ..contract import fail
+from ..contract import DataError, fail
 from ..skills import prompts
+from .gateway import ConfigurationBlocked
 
 #: 工具名 -> 工作区方法。网关解析出的动作先在这里验名称与权限(§05.3 第 2 步)。
 TOOL_CALLS = {
@@ -28,15 +29,46 @@ def _coverage_word(ws):
     return "FULL" if ws.coverage()["complete"] else "PARTIAL"
 
 
-def _initial_view(ws, *, truncated=False):
+def _initial_view(ws):
     """共同起点:能放全文就给全文(§05.2「长文默认策略」)。
 
-    网关在模板渲染后才知道实际发出去了什么,所以 verified 由 confirm_sent 回填;
-    这里给的 `truncated` 是调用方从回执里读到的状态,**未知就别声称已读**。
+    **不在这里 confirm_sent。** 原先发送之前就把整页标成已核实,于是一个超时
+    也留下"两行都已读"的记录(审查 2026-12-18)。可见性只能从**回执**来 ——
+    请求真的发出去、服务真的说收完了,才算核实过。
+
+    首屏由系统提供,不计工具步(§02.3)。
     """
-    page = ws.read_note()
-    ws.confirm_sent([u["id"] for u in page["units"]], truncated=truncated)
-    return page["units"]
+    return ws.read_note(charged=False)["units"]
+
+
+def _view_units(ws):
+    """当前可见的全部单元,**每轮重算**。
+
+    原先只在开头算一次,之后只追加最近一次观察,于是工具读到的正文在提交那一轮
+    已经不在载荷里了 —— 引用的行号还在,内容却没法复查(审查 2026-12-18)。
+    """
+    included = ws.spans()["included"]
+    if not included:
+        return []
+    # **不分页。** 分页上限属于面向模型的 S2 工具,不属于内部视图重算 ——
+    # 按 40 截断会把工具刚读到的第 41 行挡在载荷外,于是它永远核实不了
+    # (审查 2026-12-18:第 41 行进了下一个请求却始终 unverified)。
+    return ws.read_note(included, page_size=len(included), charged=False)["units"]
+
+
+def _send(ws, gateway, budget, *, system, user, allowed, task_key, branch_id,
+          step_id, view_ids):
+    """发一次,并**从回执**回填可见性。
+
+    截断状态未知时 `confirm_sent` 自己会拒绝记 verified,所以这里照传即可。
+    """
+    action, error, receipt = gateway.send(
+        task_key=task_key, system=system, user=user, allowed_actions=allowed,
+        budget=budget, branch_id=branch_id, step_id=step_id,
+        input_spans=[(u["start"], u["end"]) for u in _view_units(ws)])
+    if receipt.get("truncated") is False:
+        ws.confirm_sent(view_ids, truncated=False)
+    return action, error, receipt
 
 
 def _finish(ws, scheduler, task_key, result, *, reason=None):
@@ -48,16 +80,33 @@ def _finish(ws, scheduler, task_key, result, *, reason=None):
     return scheduler.commit(task_key, result["final_state"])
 
 
-def run_direct(ws, gateway, budget, scheduler, task_key, *, truncated=False):
+def _terminal_on_exhaustion(scheduler, task_key, err):
+    """资源耗尽是**任务局部失败**,写一行 FAIL(BUDGET),不让异常逃出循环。
+
+    原先预算 DataError 直接穿出去,调度器停在 RUNNING 且没有审计行 —— 下游
+    只能看到一条缺失的预测,而缺行是数据错误,不许事后补成 FAIL(审查 2026-12-18)。
+    """
+    reason = "BUDGET" if "预算耗尽" in str(err) else "CONTEXT_LOSS"
+    return scheduler.commit(task_key, "FAIL", reason=reason)
+
+
+def run_direct(ws, gateway, budget, scheduler, task_key):
     """D · 直接回答 —— 一次判断,不调工具,失败不再另问模型(§05.2)。"""
-    units = _initial_view(ws, truncated=truncated)
+    units = _initial_view(ws)
     system = prompts.system_for("direct")
     user = prompts.payload(ws.read_definition(), units, _coverage_word(ws))
     allowed = prompts.ALLOWED_ACTIONS["direct"]
 
-    action, error, receipt = gateway.send(
-        task_key=task_key, system=system, user=user, allowed_actions=allowed,
-        budget=budget, branch_id="D", step_id=1)
+    try:
+        action, error, receipt = _send(
+            ws, gateway, budget, system=system, user=user, allowed=allowed,
+            task_key=task_key, branch_id="D", step_id=1,
+            view_ids=[u["id"] for u in units])
+    except ConfigurationBlocked:
+        raise                                  # 配置问题不是一次任务失败
+    except DataError as err:
+        return _terminal_on_exhaustion(scheduler, task_key, err), None
+
     if error in ("TIMEOUT", "CONTEXT_LOSS"):
         return _finish(ws, scheduler, task_key, None, reason=error), receipt
     if action is None:
@@ -67,26 +116,34 @@ def run_direct(ws, gateway, budget, scheduler, task_key, *, truncated=False):
     return _finish(ws, scheduler, task_key, result), receipt
 
 
-def run_agent(ws, gateway, budget, scheduler, task_key, *, truncated=False,
+def run_agent(ws, gateway, budget, scheduler, task_key, *,
               max_steps=12, repair_attempts=1, review_enabled=False):
     """V0 · 基础 Agent —— 自主选择读取、搜索、记录、复核、修正和提交(§05.3)。
 
     可修复失败**只返回错误码与改格式所需的信息,不透露正确标签**。
     """
-    units = _initial_view(ws, truncated=truncated)
+    _initial_view(ws)
     system = prompts.system_for("agent")
-    base_payload = prompts.payload(ws.read_definition(), units, _coverage_word(ws))
     allowed = tuple(a for a in prompts.ALLOWED_ACTIONS["agent"]
                     if review_enabled or a != "review")
 
     feedback, repairs, last_error = None, 0, None
     for step in range(1, max_steps + 1):
+        # 每轮重算视图,工具读到的正文才会留在载荷里供提交时复查(§03.3 第 4 条)
+        units = _view_units(ws)
         notice = prompts.turn_notice(budget.remaining(), ws.spans()["included"],
                                      allowed)
-        user = base_payload + "\n" + notice + (f"\n{feedback}" if feedback else "")
-        action, error, receipt = gateway.send(
-            task_key=task_key, system=system, user=user, allowed_actions=allowed,
-            budget=budget, branch_id="V0", step_id=step)
+        user = (prompts.payload(ws.read_definition(), units, _coverage_word(ws))
+                + "\n" + notice + (f"\n{feedback}" if feedback else ""))
+        try:
+            action, error, receipt = _send(
+                ws, gateway, budget, system=system, user=user, allowed=allowed,
+                task_key=task_key, branch_id="V0", step_id=step,
+                view_ids=[u["id"] for u in units])
+        except ConfigurationBlocked:
+            raise
+        except DataError as err:
+            return _terminal_on_exhaustion(scheduler, task_key, err), None
 
         if error in ("TIMEOUT", "CONTEXT_LOSS"):
             return _finish(ws, scheduler, task_key, None, reason=error), receipt
@@ -114,10 +171,18 @@ def run_agent(ws, gateway, budget, scheduler, task_key, *, truncated=False,
             feedback = _run_review(ws, gateway, budget, task_key, args, step)
             continue
 
+        if name not in TOOL_CALLS:
+            return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
         try:
             observation = TOOL_CALLS[name](ws, args)
-        except KeyError:
-            return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
+        except DataError as err:
+            if "预算耗尽" in str(err):               # 工具步耗尽也是任务局部失败
+                return _terminal_on_exhaustion(scheduler, task_key, err), receipt
+            if repairs >= repair_attempts:
+                return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
+            repairs += 1
+            feedback = _repair_notice("SCHEMA", str(err)[:120])
+            continue
         except Exception as err:                       # 工具参数非法 = 可修复
             if repairs >= repair_attempts:
                 return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
@@ -135,12 +200,15 @@ def _run_review(ws, gateway, budget, task_key, args, step):
     """S6 子分支:只读 S1–S4,终止动作 `return_review`,无提交权(§05.3 第 3 步)。"""
     branch = ws.review(args.get("question", ""), args.get("evidence_ids", ()))
     system = prompts.system_for("review")
-    user = prompts.payload(ws.read_definition(), [], _coverage_word(ws),
-                           extra={"question": branch.question})
+    # 分支拿到的是**它自己**的首屏,不是父任务的视野
+    branch_units = branch.read_note(charged=False)["units"]
+    user = prompts.payload(ws.read_definition(), branch_units,
+                           "PARTIAL", extra={"question": branch.question})
     action, error, _ = gateway.send(
         task_key=task_key, system=system, user=user,
         allowed_actions=prompts.ALLOWED_ACTIONS["review"], budget=budget,
-        branch_id=f"review-{step}", step_id=step)
+        branch_id=f"review-{step}", step_id=step,
+        input_spans=[(u["start"], u["end"]) for u in branch_units])
     # 子任务故障只返回父任务,**不强制终止整项**(§02.4)
     if error or action is None or action["action"] != "return_review":
         return _observation_notice("review", {"status": "unavailable"})

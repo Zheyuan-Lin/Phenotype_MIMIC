@@ -10,7 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def find(name):
-    for candidate in (ROOT / "docs" / name, ROOT / "tests" / "fixtures" / name):
+    for candidate in (ROOT / "docs" / name,
+                      ROOT / "docs" / "EvoPheno_Design_v1.1" / "fixtures" / name,
+                      ROOT / "tests" / "fixtures" / name):
         if candidate.is_file():
             return candidate
     return None

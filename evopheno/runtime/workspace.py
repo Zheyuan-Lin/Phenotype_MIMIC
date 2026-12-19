@@ -20,7 +20,7 @@ import threading
 
 from ..contract import fail
 from ..skills import text as _text
-from ..skills.validate import submit as _submit
+from ..skills.validate import locate_unique, submit as _submit
 from .budget import Budget, LIMIT_FIELDS  # noqa: F401  Budget 从这里再导出
 
 #: S5 的证据作用(§03.2)。工具不自动裁决,语义由模型负责。
@@ -124,19 +124,33 @@ class Workspace:
 
     # ------------------------------------------------------------ S1 – S5
 
-    def read_definition(self):
-        """S1 —— 只读定义卡及版本。不接受外部表型名。"""
-        self._live()
-        return dict(self._card)
+    #: S1 交给模型的字段。`source`、`revision`、`sha256`、`hash_scheme` 是审计
+    #: 字段 —— 它们不在初始载荷里,工具回传也不该把它们补回去(审查 2026-12-18)。
+    MODEL_VISIBLE_CARD = ("phenotype", "definition_text", "inclusion",
+                          "exclusion", "time_window", "no_mention")
 
-    def read_note(self, unit_ids=None, cursor=None, page_size=PAGE_SIZE):
+    def read_definition(self, audit=False):
+        """S1 —— 只读定义卡。默认只给模型该看的六个字段。
+
+        `audit=True` 给全卡,供调度器与审计读版本与摘要。
+        """
+        self._live()
+        if audit:
+            return dict(self._card)
+        return {k: self._card[k] for k in self.MODEL_VISIBLE_CARD}
+
+    def read_note(self, unit_ids=None, cursor=None, page_size=PAGE_SIZE,
+                  charged=True):
         """S2 —— 原序文本、行号、原始字节区间、下一页。
 
         省略范围请求全文;过长则分页。返回里带 `unread`,因为**搜索过全文不等于
         读过全文**,而 `verified` 还要等网关回填。
         """
         self._live()
-        self._budget.spend("tool_steps")
+        # `charged=False` 只给系统自动提供的首屏。§02.3:首屏、提交校验和日志
+        # 不另算模型请求 —— 工具步同理,否则两个显式动作会被记成三步。
+        if charged:
+            self._budget.spend("tool_steps")
         wanted = list(self._units) if unit_ids is None else list(unit_ids)
         unknown = [i for i in wanted if i not in self._units]
         if unknown:
@@ -189,7 +203,9 @@ class Workspace:
             fail(f"证据单元不存在:{unit!r}")
         if unit not in self._included:
             fail(f"{unit} 尚未展示过,不能登记为证据 —— 先 read_note 或 read_context")
-        from ..skills.validate import locate_unique
+        if not isinstance(quote, str) or not quote.strip():
+            fail("引文不能为空白 —— 纯空白能匹配上任何空白,不算定位。"
+                 "S5 与 S7 同标准(§03.4)")
         span = locate_unique(self._units[unit], quote, self._raw)
         item = {"evidence_id": f"E{len(self._evidence) + 1:04d}", "unit": unit,
                 "quote": quote, "role": role, "span": span,
@@ -210,15 +226,20 @@ class Workspace:
 
     # ---------------------------------------------------------------- S6
 
-    def review(self, question, evidence_ids=(), *, max_depth=1):
+    def review(self, question, evidence_ids=(), *, max_depth=None):
         """S6 —— 开一个只读复核分支。**无提交权**,终止动作是 `return_review`。
 
-        子分支只读同一文书和定义,不能读金标或其他分支的病例历史(§05.3)。
-        v1.1 默认深度最多一层。
+        深度上限取自共享预算的 `child_depth`(§02.3「深度按父子路径计算」),
+        `max_depth` 只做显式覆盖。预算给 0 就是不允许复核。
+
+        分支**自带视图**:它读什么不改父任务的 included —— 原先分支把调用直接
+        转给父任务,于是子分支一读,父任务的可见范围就变了(审查 2026-12-18)。
         """
         self._live()
-        if self.depth >= max_depth:
-            fail(f"复核深度已达上限 {max_depth} —— v1.1 默认只允许一层")
+        limit = self._budget.child_depth if max_depth is None else max_depth
+        if self.depth >= limit:
+            fail(f"复核深度已达上限 {limit} —— v1.1 默认只允许一层,"
+                 "预算给 0 就是不允许复核")
         if not isinstance(question, str) or not question.strip():
             fail("复核问题不能为空")
         return ReviewBranch(self, question, self.evidence(list(evidence_ids)))
@@ -227,17 +248,25 @@ class Workspace:
         """父任务接收复核意见。**不自动改写主答案**(§05.3)。
 
         复核者发现新证据时,必须把原文与位置返回父任务,父任务接收后才可引用。
+
+        **先全部校验,再落账。** 原先一边标可见一边登记,于是一条无效证据被拒时,
+        父任务的可见范围已经被它改过了(审查 2026-12-18)。
         """
         self._live()
         if finding not in REVIEW_FINDINGS:
             fail(f"复核结论非法:{finding!r},只允许 {list(REVIEW_FINDINGS)}")
-        accepted = []
-        for item in evidence:
+        items = list(evidence)
+        for item in items:
             if set(item) != {"unit", "quote"}:
                 fail("复核证据只允许 unit 与 quote 两个字段")
-            self._mark(self._included, [item["unit"]])
-            accepted.append(self.record_evidence(item["unit"], item["quote"],
-                                                 "uncertain"))
+            if item["unit"] not in self._units:
+                fail(f"复核证据的单元不存在:{item['unit']!r}")
+            if item["unit"] not in self._included:
+                fail(f"{item['unit']} 父任务从未见过 —— 复核不能把未展示的行"
+                     "塞进父任务的可见范围")
+            locate_unique(self._units[item["unit"]], item["quote"], self._raw)
+        accepted = [self.record_evidence(i["unit"], i["quote"], "uncertain")
+                    for i in items]
         record = {"question": None, "finding": finding,
                   "evidence_ids": [a["evidence_id"] for a in accepted]}
         self._reviews.append(record)
@@ -262,21 +291,31 @@ class Workspace:
 
 
 class ReviewBranch:
-    """S6 的只读子分支。只能调 S1–S4,终止动作 `return_review`。"""
+    """S6 的只读子分支。只能调 S1–S4,终止动作 `return_review`。
+
+    **自带视图。** 分支有自己的工作区,所以它读什么都不改父任务的 included;
+    父任务只有在 `accept_review` 里显式接收后才看得到那些证据(§05.3)。
+    预算仍是共享的那一份 —— 分支的读取照样花父任务的额度。
+    """
 
     def __init__(self, parent, question, evidence):
         self._parent = parent
         self.question = question
         self.evidence_in = evidence
         self.depth = parent.depth + 1
+        self._view = Workspace(parent.doc_key, parent._raw, parent._card,
+                               parent._budget, depth=self.depth)
         self._open = True
 
     def __getattr__(self, name):
         if name in REVIEW_TOOLS:
-            return getattr(self._parent, name)
+            return getattr(self._view, name)
         if name in ("submit", "review", "accept_review", "close"):
             fail(f"复核分支不能调用 {name} —— 子任务无提交权,也不能再委派")
         raise AttributeError(name)
+
+    def spans(self):
+        return self._view.spans()
 
     def return_review(self, finding, evidence=()):
         """分支返回,**不是 submit**。父任务接收后才可引用其中的证据。"""

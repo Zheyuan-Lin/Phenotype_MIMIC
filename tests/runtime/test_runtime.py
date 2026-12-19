@@ -78,7 +78,9 @@ def test_library_is_read_only():
 def test_workspace_holds_one_note_and_one_phenotype():
     ws = Workspace("d1", RAW, library().read("vte_past"), budget())
     assert ws.doc_key == "d1" and ws.phenotype == "vte_past"
-    assert ws.read_definition()["revision"] == CARD["revision"]
+    assert ws.read_definition(audit=True)["revision"] == CARD["revision"]
+    # 给模型的定义只有六个字段 —— source/revision/sha256 是审计字段
+    assert set(ws.read_definition()) == set(Workspace.MODEL_VISIBLE_CARD)
     assert [u["id"] for u in ws.read_note()["units"]] == ["L0001", "L0003"]
     assert ws.search_note("dvt")["total"] == 2
 
@@ -209,6 +211,7 @@ def test_lifecycle_runs_pending_to_terminal():
     assert s.state[key] == "RUNNING"
     with s.workspace(key, RAW, budget()) as ws:
         ws.read_note()
+        ws.confirm_sent(["L0001", "L0003"], truncated=False)
         result = ws.submit({"label": "POS", "basis": "SUPPORT",
                             "evidence": [{"unit": "L0001",
                                           "quote": "History of DVT."}]})
@@ -224,6 +227,7 @@ def _validated(s, key, label="NEG"):
     lease = s.claim(key)
     with s.workspace(lease, RAW, budget()) as ws:
         ws.read_note()
+        ws.confirm_sent(["L0001", "L0003"], truncated=False)
         proposal = ({"label": "POS", "basis": "SUPPORT",
                      "evidence": [{"unit": "L0001", "quote": "History of DVT."}]}
                     if label == "POS" else
@@ -272,6 +276,7 @@ def test_a_final_contract_error_can_reach_the_table():
     lease = s.claim(key)
     with s.workspace(lease, RAW, budget()) as ws:
         ws.read_note()
+        ws.confirm_sent(["L0001", "L0003"], truncated=False)
         last = ws.submit({"label": "POS", "basis": "SUPPORT",
                           "evidence": [{"unit": "L0001", "quote": "not present"}]},
                          repairable=False)

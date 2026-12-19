@@ -59,9 +59,13 @@ def make_card(**fields):
             fail(f"定义卡的 {field} 必须是字符串,收到 "
                  f"{type(fields[field]).__name__} —— 可变序列出库后会被改,"
                  "而摘要不会跟着变")
-    for field in ("definition_text", "source", "revision"):
+    # 条件字段也不许空白(§03.1「若来源明确无特殊限制,显式记录依据」)——
+    # 空白读起来像"没有限制",实际是"还没填"。
+    for field in ("definition_text", "source", "revision", "inclusion",
+                  "exclusion", "time_window"):
         if not fields[field].strip():
-            fail(f"定义卡的 {field} 不能为空")
+            fail(f"定义卡的 {field} 不能为空白 —— 确无限制就显式写明依据,"
+                 "不要留空")
     scheme = fields.get("hash_scheme", HASH_SCHEME)
     card = {f: fields[f] for f in CARD_FIELDS}
     digest = card_digest(card, scheme)

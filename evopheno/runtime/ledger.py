@@ -79,9 +79,14 @@ def replay(events, request_cap):
                 count["retries"] += 1          # 子集,不加进 requests
 
         elif kind == "tool":
+            if committed:
+                fail(f"第 {position} 条:终态之后不得再派发工具 —— "
+                     "终态后只收此前已发请求的回包、取消或费用调整")
             count["tool_calls"] += 1
 
         elif kind == "cache_hit":
+            if committed:
+                fail(f"第 {position} 条:终态之后不得再有缓存命中")
             count["cache_hits"] += 1           # 本地事件,实际请求数为零
 
         elif kind == "submit":

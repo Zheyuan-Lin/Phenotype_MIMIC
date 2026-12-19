@@ -98,6 +98,11 @@ def payload(card, units, verified_coverage, *, extra=None):
         if leaked:
             fail(f"载荷含禁止字段 {leaked} —— 发给模型的消息不含患者键、运行组、"
                  "参考或数据集分区")
+        # 覆盖状态、定义和正文是合同字段,**不能被 extra 顶掉**(审查 2026-12-18)。
+        clash = sorted(set(extra) & set(body))
+        if clash:
+            fail(f"载荷字段 {clash} 由合同决定,extra 不得覆写 —— "
+                 "把 verified_coverage 改成 FULL 等于自报已读全")
         body.update(extra)
     return json.dumps(body, ensure_ascii=False, sort_keys=True,
                       separators=(",", ":"))
