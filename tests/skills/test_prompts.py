@@ -27,9 +27,12 @@ def test_registry_digest_matches_the_approved_value():
 
 
 def test_changing_a_template_breaks_the_pin(monkeypatch):
+    """**点名是哪个角色变了。** 全局摘要只能说"注册表动过",答不了"谁动过" ——
+    加一个 A0 就会让从没改过的 D 跟着变(2026-12-19)。
+    """
     monkeypatch.setattr(prompts, "DIRECT_V1", prompts.DIRECT_V1 + " extra")
     monkeypatch.setitem(prompts.ROLES, "direct", prompts.DIRECT_V1)
-    with pytest.raises(DataError, match="模板被改动过"):
+    with pytest.raises(DataError, match=r"摘要与批准值不符.*direct"):
         prompts.check_registry()
 
 

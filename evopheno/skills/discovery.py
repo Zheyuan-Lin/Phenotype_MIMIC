@@ -54,6 +54,8 @@ def _plurals(token):
     lowered = token.lower()
     if lowered.endswith("ies") and len(token) > 3:
         out.add(token[:-3] + "y")
+    elif lowered.endswith("is") and len(token) > 2:
+        out.add(token[:-2] + "es")      # metastasis → metastases
     elif lowered.endswith(("ses", "xes", "zes", "ches", "shes")):
         out.add(token[:-2])
     elif lowered.endswith("s") and len(token) > 1:

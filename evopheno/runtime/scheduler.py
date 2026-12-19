@@ -70,7 +70,7 @@ def submission_digest(key, proposal_evidence, shown):
 class Scheduler:
     """登记预期任务、发工作区、收终态。**只有它持有完整任务清单**(§4.1)。"""
 
-    def __init__(self, manifest, library, run_id):
+    def __init__(self, manifest, library, run_id, criteria=None):
         library.covers(manifest["scope"])
         meta = manifest["meta"]
         if run_id not in (meta["baseline_run_id"], meta["candidate_run_id"]):
@@ -84,6 +84,9 @@ class Scheduler:
         self.manifest = manifest
         self.library = library
         self.run_id = run_id
+        # S10 的冻结条件集(`skills.criteria.load` 的产物)。不给就是没加载 ——
+        # A0 的 `verify_criteria` 会在工作区里拒绝,**不会**退化成现切条件。
+        self.criteria = criteria
         self.state = {(t["doc_key"], t["phenotype"]): PENDING
                       for t in expected_tasks(manifest)}
         self.terminal = {}
@@ -187,6 +190,7 @@ class Scheduler:
                  "「预算耗尽」这件事失去意义")
         ws = Workspace(key[0], raw, self.library.read(key[1]), allowance,
                        note_sha256=notes[key[0]] if notes else None,
+                       criteria=self.criteria,
                        on_submit=lambda result, shown: self._record(key, result, shown))
         # 登记放在构造**之后**:一次被拒的签发(坏哈希、空正文)不该占掉唯一名额,
         # 也不该把它带来的预算登记成这个任务的那一份。
@@ -347,14 +351,24 @@ class Scheduler:
                 if key in self._budget else None})
         return rows
 
-    def run_manifest(self, *, model, budget, roles, feedback):
+    def run_manifest(self, *, model, budget, roles, feedback, role=None,
+                     policy=None):
         """§4.1 `run_manifest.json`。数据与定义版本从冻结清单来。
 
         `fingerprint` 三项要原样进报告 —— reconcile 靠它核两臂是否可比。
+
+        `role` 与 `policy` 是 A0/A1 那一层的版本绑定(2026-12-19)。角色摘要
+        **单独记**:全局 `prompts_digest` 一变,从没动过的 V0、D、Z 也跟着变,
+        于是"谁改了"答不上来。策略摘要记的是 A1 相对 A0 唯一允许变的那一样东西。
         """
         from ..skills import prompts
         meta = self.manifest["meta"]
         return {"run_id": self.run_id, "model": model,
+                "role": role,
+                "role_digest": prompts.role_digest(role) if role else None,
+                "policy": policy.record() if policy is not None else None,
+                # 摘要取自加载结果本身,不在这里另算 —— 另算就可能算的是另一份。
+                "criteria_digest": (self.criteria or {}).get("digest"),
                 "fingerprint": {
                     "definitions_sha256": (self.manifest.get("fingerprint") or {})
                     .get("definitions_sha256"),

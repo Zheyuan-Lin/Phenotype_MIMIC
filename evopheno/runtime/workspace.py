@@ -19,6 +19,9 @@
 import threading
 
 from ..contract import fail
+from ..skills import criteria as _criteria
+from ..skills import discovery as _discovery
+from ..skills import events as _event_rules
 from ..skills import text as _text
 from ..skills.validate import (locate_unique, submit as _submit,
                                submit_label as _submit_label)
@@ -40,7 +43,7 @@ class Workspace:
     """一份小结 × 一个表型 = 一个任务(§01.1 `task_key = (doc_key, phenotype)`)。"""
 
     def __init__(self, doc_key, raw, card, budget, note_sha256=None,
-                 on_submit=None, depth=0):
+                 on_submit=None, depth=0, criteria=None):
         # 空白正文是数据配置错误,**阻断批次** —— 空文书会被判 complete 的话,
         # NO_MENTION 就直接拿到 NEG 了(§03.3 第 4 条)。
         if not isinstance(raw, str) or not raw.strip():
@@ -58,6 +61,14 @@ class Workspace:
         self._retrieved, self._included, self._verified = [], [], []
         self._evidence = []
         self._reviews = []
+        # S9 的事件表与 S10 的条件认领。两者都**只追加**:矛盾的事件并列保存,
+        # 同一条条件被认领两次也各记一行,由报告去看模型改了主意没有。
+        self._events = []
+        self._claims = []
+        # S10 的条件集。**整份条件集按表型取一项** —— 工作区里只有一张卡,
+        # 所以这里只留当前表型那一份,其他 15 项结构上就进不来。
+        self._criteria = (criteria or {}).get("phenotypes", {}).get(
+            card["phenotype"])
         self._last = None
         self._on_submit = on_submit
         self._lock = threading.Lock()
@@ -130,8 +141,13 @@ class Workspace:
         self._open = False
         trace = {"doc_key": self.doc_key, "phenotype": self.phenotype,
                  "spans": self.spans(), "evidence": list(self._evidence),
-                 "reviews": list(self._reviews), "coverage": self.coverage()}
+                 "reviews": list(self._reviews), "coverage": self.coverage(),
+                 # S9、S10 的痕迹一并交出 —— 结构审计要能看出模型是先查后判
+                 # 还是直接判的,而这两张表是唯一的记录。
+                 "events": list(self._events),
+                 "criteria_claims": list(self._claims)}
         self._raw, self._units, self._evidence = None, {}, []
+        self._events, self._claims = [], []
         return trace
 
     def __enter__(self):
@@ -246,6 +262,172 @@ class Workspace:
         if missing:
             fail(f"证据 ID 不存在:{missing[:5]} —— 只在本任务内有效")
         return [dict(known[i]) for i in evidence_ids]
+
+    # --------------------------------------------------------- S8 – S10
+
+    #: 一次 `discover_evidence` 最多铺几个概念。封顶是为了让一次工具步的代价
+    #: 可预期 —— 不封顶的话一次调用能把整篇正文按任意多个词扫一遍。
+    MAX_CONCEPTS = 12
+
+    def discover_evidence(self, concepts, page_size=PAGE_SIZE):
+        """S8 —— 按模型给的表达形式回查全文,按出处分组呈现。
+
+        **不判断,不扩展词义。** 模型交来 `CHF`、`congestive heart failure`、
+        `diastolic dysfunction`、`LVEF` 这些它想找的说法,这里只铺正字法变体
+        (`skills.discovery.variants`)、搜全文、按 section 归类、抽出数值单位,
+        并把**未读范围**一并列出。
+
+        `absence_established` 恒为 `False`。空命中不是缺席 —— 这与 S3 的
+        「空命中只返回空集合,不推断阴性」是同一条,写进返回值是因为 S8 把证据
+        "集中呈现"之后,一张空表格比一个空列表更容易被读成"查过了,没有"。
+        """
+        self._live()
+        self._budget.spend("tool_steps")
+        if isinstance(concepts, str):
+            concepts = [concepts]
+        if not isinstance(concepts, (list, tuple)) or not concepts:
+            fail("检索概念不能为空 —— 要查什么由模型给,本工具不替它想")
+        if len(concepts) > self.MAX_CONCEPTS:
+            fail(f"一次最多 {self.MAX_CONCEPTS} 个概念,收到 {len(concepts)} 个")
+
+        sections = _text.sections(self._raw)
+        asked, hits = [], {}
+        for concept in concepts:
+            forms, truncated = _discovery.variants(concept)
+            asked.append({"concept": concept, "variants": forms,
+                          "variants_truncated": truncated})
+            for unit_id, start, end in _text.search(self._raw, forms):
+                hits.setdefault(unit_id, set()).add((start, end))
+
+        ordered = [u for u in self._units if u in hits]      # 原序,不按命中数排
+        self._mark(self._retrieved, ordered)                 # 搜到 ≠ 读到
+        shown, coordinates = ordered[:page_size], ordered[page_size:]
+        self._mark(self._included, shown)
+
+        grouped = {}
+        for unit_id in shown:
+            unit = self._units[unit_id]
+            # 数值区间**换算成全局字节偏移**。`discovery.numbers` 按行内偏移算,
+            # 而这个返回值里的命中区间、`record_evidence` 的 span 和审计表用的
+            # 都是全局坐标 —— 同一份返回值里混两把尺子,引用时必错一处。
+            numbers = [{**n, "span": [n["span"][0] + unit["start"],
+                                      n["span"][1] + unit["start"]]}
+                       for n in _discovery.numbers(unit["text"])]
+            grouped.setdefault(sections.get(unit_id, ""), []).append(
+                {"unit": unit_id, "text": unit["text"],
+                 "hits": sorted(list(h) for h in hits[unit_id]),
+                 "numbers": numbers})
+        # **两种"没读"分开报**(P0 的同一条:请求覆盖与已确认覆盖不能混)。
+        # `unshown` 是工具从没展示过的行,`unverified` 是网关没确认送达的行 ——
+        # 前者回答"还有哪里没看",后者才是 `NO_MENTION` 的前提。
+        return {"concepts": asked, "sections": grouped,
+                "coordinates_only": [{"unit": u, "section": sections.get(u, ""),
+                                      "hits": sorted(list(h) for h in hits[u])}
+                                     for u in coordinates],
+                "total_hits": sum(len(h) for h in hits.values()),
+                "units_matched": len(ordered),
+                "unshown": [u for u in self._units if u not in self._included],
+                "unverified": self.coverage()["unread"],
+                "absence_established": False,
+                "spans": self.spans(), "coverage": self.coverage()}
+
+    def analyze_events(self, items):
+        """S9 —— 把已登记的证据整理成事件表。**追加不覆盖。**
+
+        五个维度的取值由模型给,本工具只校验取值在词表内、证据 ID 在本任务内
+        (`evidence()` 自己会查),然后按顺序编号存下。同一条证据可以挂多条互相
+        矛盾的事件,两条都留着 —— 审查原文:「矛盾证据并列,不能互相覆盖」。
+        """
+        self._live()
+        self._budget.spend("tool_steps")
+        if not isinstance(items, (list, tuple)) or not items:
+            fail("事件列表不能为空")
+        checked = [_event_rules.check(i) for i in items]
+        for item in checked:
+            self.evidence([item["evidence_id"]])     # 不在本任务内就在这里失败
+        recorded = []
+        for item in checked:
+            entry = {"event_id": f"EV{len(self._events) + 1:04d}", **item}
+            self._events.append(entry)
+            recorded.append(dict(entry))
+        return {"recorded": recorded, "events": [dict(e) for e in self._events],
+                "total": len(self._events)}
+
+    def events(self):
+        """任务内的事件表。与证据表一样每轮重呈,所以要能单独取。"""
+        self._live()
+        return [dict(e) for e in self._events]
+
+    def criteria_claims(self):
+        """最近一次条件矩阵。没调过 S10 就是空表 —— **不预先呈现**:
+        条件要花一个工具步才看得到,这与其他工具一视同仁。
+        """
+        self._live()
+        if not self._claims:
+            return []
+        return [dict(r) for r in self._claims[-1]["criteria"]]
+
+    def verify_criteria(self, claims=()):
+        """S10 —— 返回本表型的完整条件矩阵,把模型的认领挂上去。**不给标签。**
+
+        条件来自冻结条件集,每条的原文已由 `criteria.load` 核过是卡字段的逐字
+        子串。没被认领的条件留 `unresolved` —— 「还没有证据」与「不满足」不是
+        一回事,混成一格就等于把缺证据算成反证。
+
+        带阈值的条件,模型给了 `value` 与 `unit` 就由 `criteria.compare` **复算**
+        一次,算术结论单列在 `arithmetic` 里,不覆盖模型给的 `status`:算得出
+        `55 > 40` 不等于"这份小结记录了心衰"。
+        """
+        self._live()
+        self._budget.spend("tool_steps")
+        if self._criteria is None:
+            fail(f"{self.phenotype} 没有加载冻结条件集 —— S10 不能凭卡的散文现切"
+                 "条件,那样同一张卡在不同任务上会切出不同的条件集")
+        known = {c["id"]: c for c in self._criteria["criteria"]}
+        claimed = {}
+        for claim in claims or ():
+            if not isinstance(claim, dict):
+                fail("条件认领必须是对象")
+            unknown = sorted(set(claim) - {"criterion_id", "status",
+                                           "evidence_ids", "value", "unit"})
+            if unknown:
+                fail(f"条件认领含未知字段 {unknown}")
+            criterion_id = claim.get("criterion_id")
+            if criterion_id not in known:
+                fail(f"条件 {criterion_id!r} 不属于 {self.phenotype} —— "
+                     f"可选 {sorted(known)}")
+            if criterion_id in claimed:
+                fail(f"条件 {criterion_id} 在同一次调用里认领了两次")
+            status = claim.get("status")
+            if status not in _criteria.CLAIM_STATUSES:
+                fail(f"{criterion_id} 的状态非法:{status!r},"
+                     f"只允许 {list(_criteria.CLAIM_STATUSES)}")
+            ids = list(claim.get("evidence_ids") or ())
+            self.evidence(ids)                       # 证据 ID 只在本任务内有效
+            if status == "supported" and not ids:
+                fail(f"{criterion_id} 认领为 supported 却没有证据 —— "
+                     "支持必须有出处,这与 S7 对 POS 的要求同一条")
+            claimed[criterion_id] = {"status": status, "evidence_ids": ids,
+                                     "value": claim.get("value"),
+                                     "unit": claim.get("unit")}
+
+        matrix = []
+        for criterion in self._criteria["criteria"]:
+            claim = claimed.get(criterion["id"])
+            row = {"criterion_id": criterion["id"], "field": criterion["field"],
+                   "text": criterion["text"], "threshold": criterion["threshold"],
+                   "status": claim["status"] if claim else "unresolved",
+                   "evidence_ids": claim["evidence_ids"] if claim else [],
+                   "arithmetic": _criteria.compare(
+                       criterion["threshold"],
+                       claim["value"] if claim else None,
+                       claim["unit"] if claim else None)}
+            matrix.append(row)
+        self._claims.append({"criteria": [dict(r) for r in matrix]})
+        return {"phenotype": self.phenotype, "group": self._criteria["group"],
+                "revision": self._criteria["revision"], "criteria": matrix,
+                "label": None,
+                "note": "criteria only; the label is the model's to decide"}
 
     # ---------------------------------------------------------------- S6
 

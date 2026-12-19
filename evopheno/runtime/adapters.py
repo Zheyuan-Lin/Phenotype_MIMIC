@@ -21,7 +21,10 @@ API_KINDS = ("chat", "completions")
 
 #: 动作枚举。两种模式殊途同归到这里(§04.2、§06)。
 ACTIONS = ("read_definition", "read_note", "search_note", "read_context",
-           "record_evidence", "review", "submit", "return_review")
+           "record_evidence", "review", "submit", "return_review",
+           # S8–S10,A0 专有。V0 的白名单里没有它们,所以同一个枚举里多三项
+           # 不会让 V0 的可用动作变多 —— 可用性由 ALLOWED_ACTIONS 按角色决定。
+           "discover_evidence", "analyze_events", "verify_criteria")
 
 def _no_duplicate_keys(pairs):
     """json.loads 的 object_pairs_hook:**重复键一律拒绝**。
@@ -90,6 +93,11 @@ TOOL_SCHEMAS = {
     "review": {"question": "string", "evidence_ids": "array"},
     "submit": {"label": "string", "basis": "string", "evidence": "array"},
     "return_review": {"finding": "string", "evidence": "array"},
+    # S8–S10。参数的**语义**在 prompts.TOOL_ARGUMENTS 里给模型看,这里只描述
+    # 原生工具模式要的类型(§04.2「两种模式必须输出同一动作枚举」)。
+    "discover_evidence": {"concepts": "array", "page_size": "integer"},
+    "analyze_events": {"items": "array"},
+    "verify_criteria": {"claims": "array"},
 }
 
 

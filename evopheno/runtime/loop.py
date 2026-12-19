@@ -32,6 +32,14 @@ TOOL_CALLS = {
     "record_evidence": lambda ws, args: ws.record_evidence(
         args["unit"], args["quote"], args["role"],
         when=args.get("when"), subject=args.get("subject")),
+    # S8–S10。只有 `a0` 角色拿得到这三项(`prompts.ALLOWED_ACTIONS`),而具体
+    # 哪几项发给模型由 Policy 再裁一刀 —— V0 的可用动作一个没变。
+    "discover_evidence": lambda ws, args: ws.discover_evidence(
+        args["concepts"], **({"page_size": args["page_size"]}
+                             if "page_size" in args else {})),
+    "analyze_events": lambda ws, args: ws.analyze_events(args["items"]),
+    "verify_criteria": lambda ws, args: ws.verify_criteria(
+        args.get("claims", ())),
 }
 
 
@@ -354,6 +362,96 @@ def run_agent(ws, gateway, budget, scheduler, task_key, *,
         feedback = _observation_notice(name, observation)
 
     # 步数耗尽且没有有效提交 —— 系统以登记的原因结束,**不转 UNKNOWN**(§04.4)
+    return scheduler.commit(task_key, "FAIL",
+                            reason=last_error or "BUDGET"), None
+
+
+def run_a0(ws, gateway, budget, scheduler, task_key, *, policy,
+           context_tokens=DEFAULT_CONTEXT_TOKENS):
+    """A0 · 人工设计的高级基线 —— 基础工具 + S8/S9/S10,动作由 Policy 裁定。
+
+    **与 V0 是两条路径,不是同一条加开关。** `run_agent` 一个字不动,继续做工程
+    诊断对照 —— 照审查对 Z 的同一条处置(「新增 run_zero,不把 run_direct 改名
+    冒充 Z」)。
+
+    **A0 与 A1 都走这里。** 两者共用 `a0` 角色与这一个执行器,差别全在传进来的
+    `policy` 上:策略只能裁剪高级技能、改提示段和步数,碰不到定义、裁判、权限或
+    预算(见 `policy.FORBIDDEN_POLICY_KEYS`)。消融臂同理 —— `A0-Base` 到
+    `A0-Full` 是五份预注册策略,不是五套运行时。
+
+    没有 `review`:S6 首版仍关闭。
+    """
+    _check_budget(ws, budget, task_key)
+    _initial_view(ws, context_tokens=context_tokens)
+    system = policy.system()
+    allowed = policy.allowed_actions
+
+    feedback, repairs, last_error = None, 0, None
+    for step in range(1, policy.max_steps + 1):
+        units = _view_units(ws)
+        # 证据表、事件表、条件矩阵**每轮重呈**。少呈一张,模型下一轮就只能凭
+        # 印象引用自己填过的东西(审查 2026-12-19 在证据表上记过同一件事)。
+        notice = prompts.turn_notice(
+            budget.remaining(), ws.spans()["included"], allowed,
+            evidence=_evidence_digest(ws), events=ws.events(),
+            criteria=ws.criteria_claims())
+        user = (prompts.payload(ws.read_definition(), units,
+                               _request_coverage(ws, units),
+                               confirmed_coverage=_confirmed_coverage(ws))
+                + "\n" + notice + (f"\n{feedback}" if feedback else ""))
+        try:
+            action, error, receipt = _send(
+                ws, gateway, budget, system=system, user=user, allowed=allowed,
+                task_key=task_key, branch_id="A0", step_id=step,
+                view_ids=[u["id"] for u in units])
+        except ConfigurationBlocked:
+            raise
+        except DataError as err:
+            return _terminal_on_exhaustion(scheduler, task_key, err), None
+
+        if error in ("TIMEOUT", "CONTEXT_LOSS"):
+            return _finish(ws, scheduler, task_key, None, reason=error), receipt
+        if action is None:
+            last_error = "SCHEMA"
+            if repairs >= policy.repair_attempts:
+                return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
+            repairs += 1
+            feedback = _repair_notice("SCHEMA")
+            continue
+
+        name, args = action["action"], action["args"]
+        if name == "submit":
+            final = repairs >= policy.repair_attempts
+            result = ws.submit(args, repairable=not final)
+            if result["terminal"]:
+                return _finish(ws, scheduler, task_key, result), receipt
+            repairs += 1
+            last_error = result["error_code"]
+            feedback = _repair_notice(result["error_code"])
+            continue
+
+        # 策略没启用的技能走到这里就是 SCHEMA —— 网关已按 allowed 过滤过一道,
+        # 这是第二道。两道都要:**能不能用**不该由任何一处单独说了算。
+        if name not in TOOL_CALLS or name not in allowed:
+            return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
+        try:
+            observation = TOOL_CALLS[name](ws, _checked_args(name, args))
+        except DataError as err:
+            if "预算耗尽" in str(err):
+                return _terminal_on_exhaustion(scheduler, task_key, err), receipt
+            if repairs >= policy.repair_attempts:
+                return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
+            repairs += 1
+            feedback = _repair_notice("SCHEMA", str(err)[:120])
+            continue
+        except Exception as err:
+            if repairs >= policy.repair_attempts:
+                return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
+            repairs += 1
+            feedback = _repair_notice("SCHEMA", str(err)[:120])
+            continue
+        feedback = _observation_notice(name, observation)
+
     return scheduler.commit(task_key, "FAIL",
                             reason=last_error or "BUDGET"), None
 

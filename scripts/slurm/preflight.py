@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))
 
 from evopheno import DataError, Library                       # noqa: E402
 from evopheno.contract import ALLOWED_SPLITS, PHENOTYPES      # noqa: E402
-from evopheno.skills import prompts                           # noqa: E402
+from evopheno.skills import criteria, prompts                 # noqa: E402
 from evopheno.skills.definitions import CARD_FIELDS, card_digest  # noqa: E402
 
 CHECKS = []
@@ -56,6 +56,31 @@ def _cards(args):
     policies = sorted({c["no_mention"] for c in cards})
     return (f"{len(cards)} 张,no_mention={policies},definitions_sha256="
             f"{(frozen.get('definitions_sha256') or '?')[:16]}")
+
+
+@check("条件集与卡包逐字一致")
+def _criteria_set(args):
+    """S10 的条件集。**加载即核对** —— 每条条件必须是卡字段的逐字子串。
+
+    这一项在 A0 之前不存在,所以没有条件集时只报"未加载"而不阻断:Z 与 D 不用
+    S10。但 A0/A1 跑之前它必须在,否则 `verify_criteria` 会在每个任务上失败,
+    而"技能在这一轮没生效"读起来和"技能没用"一模一样。
+    """
+    path = pathlib.Path(args.criteria)
+    if not path.is_file():
+        return f"未加载({path})—— Z/D 不需要,A0 与 A1 跑之前必须有"
+    cards = pathlib.Path(args.cards)
+    if not cards.is_file():
+        raise DataError(f"有条件集却没有卡包 {cards} —— 条件逐字核对不了")
+    frozen = json.loads(cards.read_text())
+    library = Library(frozen["cards"] if isinstance(frozen, dict) else frozen)
+    blob = json.loads(path.read_text())
+    loaded = criteria.load(blob, library)
+    if not blob.get("approved"):
+        raise DataError("条件集的 approved 为假 —— 结构读法(哪几段算一条、"
+                        "AND 还是 OR、阈值多少)应与定义卡走同一道签核")
+    total = sum(len(v["criteria"]) for v in loaded["phenotypes"].values())
+    return f"{len(loaded['phenotypes'])} 个表型、{total} 条,digest={loaded['digest'][:16]}"
 
 
 @check("提示词模板是批准的那一版")
@@ -130,6 +155,7 @@ def main():
     parser.add_argument("--split", required=True)
     parser.add_argument("--alias", required=True)
     parser.add_argument("--cards", default="controlled/frozen_cards.json")
+    parser.add_argument("--criteria", default="controlled/criteria.json")
     parser.add_argument("--capabilities", default="preflight/capabilities.csv")
     parser.add_argument("--required-context", type=int, default=None,
                         help="实测需要的上下文 token 数,取自 "
