@@ -81,6 +81,23 @@ class Workspace:
         return {"retrieved": list(self._retrieved), "included": list(self._included),
                 "verified": list(self._verified)}
 
+    def catalogue(self):
+        """只读目录:有哪些单元、各占多少字节。**不登记任何可见性。**
+
+        初屏要先知道放不放得下才能决定给多少,而"问大小"不该等于"已展示"。
+        """
+        self._live()
+        return [{"id": u["id"], "start": u["start"], "end": u["end"]}
+                for u in self._units.values()]
+
+    def include(self, unit_ids):
+        """把已经取到的单元标为已展示。供循环裁剪初屏后按实际发出的范围登记。"""
+        self._live()
+        unknown = [i for i in unit_ids if i not in self._units]
+        if unknown:
+            fail(f"单元不存在:{unknown[:5]}")
+        return self._mark(self._included, unit_ids)
+
     def confirm_sent(self, unit_ids, *, truncated=None):
         """网关回填 verified —— **只有它知道模板渲染后实际发出去了什么**。
 
@@ -92,8 +109,10 @@ class Workspace:
         unknown = [i for i in unit_ids if i not in self._units]
         if unknown:
             fail(f"确认发送的单元不存在:{unknown[:5]}")
-        return {"verified": self._mark(self._verified, unit_ids) and
-                list(self._verified), "accepted": list(unit_ids)}
+        # 空列表时 `_mark` 返回 [],原先用 `and` 串联会短路成"什么都没核实"
+        # (code review 2026-12-19)。改成两句。
+        self._mark(self._verified, unit_ids)
+        return {"verified": list(self._verified), "accepted": list(unit_ids)}
 
     def coverage(self):
         """`NO_MENTION` 的覆盖前提看 verified,不看 included。空集永远不是 FULL。"""
@@ -157,6 +176,9 @@ class Workspace:
             fail(f"单元不存在:{unknown[:5]} —— 行号越界返回错误")
         start = _cursor_index(cursor, wanted)
         page = wanted[start:start + page_size]
+        # **只把真正返回的那一页标成已展示。** 原先先按全量标记再裁剪返回值,
+        # 于是裁剪只影响返回的列表,`included` 仍是全集 —— 初屏的 token 预算
+        # 对每轮重算视图的 V0 完全失效(code review 2026-12-19)。
         self._mark(self._included, page)
         return {"units": [dict(self._units[i]) for i in page],
                 "total": len(wanted),

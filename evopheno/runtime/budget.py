@@ -25,6 +25,20 @@ BUDGET_FIELDS = ("model_requests", "tool_steps", "input_tokens", "output_tokens"
 LIMIT_FIELDS = ("child_depth", "deadline_ms")
 
 
+def _usage_int(value, field):
+    """服务报回来的用量。**接受整数值的浮点** —— `10.0` 是合法 JSON,
+    把它当非法会让一次成功的回答被记成技术失败(code review 2026-12-19)。"""
+    if isinstance(value, bool):
+        fail(f"{field} 的实际用量不能是布尔值")
+    if isinstance(value, float):
+        if not value.is_integer():
+            fail(f"{field} 的实际用量必须是整数,收到 {value!r}")
+        value = int(value)
+    if not isinstance(value, int) or value < 0:
+        fail(f"{field} 的实际用量必须是非负整数,收到 {value!r}")
+    return value
+
+
 def _positive_int(value, what):
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         fail(f"{what}必须是正整数,收到 {value!r} —— 负数会返还额度")
@@ -135,14 +149,16 @@ class _Ticket:
             fail("这笔预留已经结算或撤销过 —— 每个 request_id 只结算一次")
         actual = {"model_requests": self._held["model_requests"],
                   "input_tokens": input_tokens, "output_tokens": output_tokens}
+        # **先全部校验再落账。** 原先在修改循环里校验,第二项非法时第一项已经
+        # 记进 used、第二项的预留永久滞留(code review 2026-12-19)。
+        clean = {}
+        for field, spent in actual.items():
+            if spent is None:                     # 用量未知 —— 保守预留留着
+                continue
+            clean[field] = _usage_int(spent, field)
         with self._budget._lock:
-            for field, spent in actual.items():
-                held = self._held[field]
-                if spent is None:                 # 用量未知 —— 保守预留留着
-                    continue
-                if isinstance(spent, bool) or not isinstance(spent, int) or spent < 0:
-                    fail(f"{field} 的实际用量必须是非负整数,收到 {spent!r}")
-                self._budget.reserved[field] -= held
+            for field, spent in clean.items():
+                self._budget.reserved[field] -= self._held[field]
                 self._budget.used[field] += spent
                 self._held[field] = 0
             self._done = True

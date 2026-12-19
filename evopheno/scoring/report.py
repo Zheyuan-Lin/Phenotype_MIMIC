@@ -13,6 +13,7 @@
 
 import json
 import os
+import pathlib
 import shutil
 import tempfile
 
@@ -110,14 +111,33 @@ def write_reports(out, manifest, out_dir, resource_change=None):
              for name, doc in documents.items()}          # 任一失败则一份都不写
 
     out_dir.parent.mkdir(parents=True, exist_ok=True)
-    staging = tempfile.mkdtemp(prefix=".reports-", dir=out_dir.parent)
+    staging = pathlib.Path(tempfile.mkdtemp(prefix=".reports-", dir=out_dir.parent))
+    # mkdtemp 建的是 0700,发布目录不该继承它 —— 按 umask 走
+    staging.chmod(0o755 & ~_umask())
+    aside = None
     try:
         for name, blob in blobs.items():
-            (out_dir.parent / staging / name).write_text(blob, encoding="utf-8")
+            (staging / name).write_text(blob, encoding="utf-8")
+        # **先把旧版挪开,再把新版改名就位,最后才删旧版。** 原先是先 rmtree
+        # 再 rename,中间崩一下就两头皆空 —— 读者既看不到旧的整版也看不到新的
+        # (code review 2026-12-19)。
         if out_dir.exists():
-            shutil.rmtree(out_dir)
+            aside = out_dir.with_name(out_dir.name + f".previous-{os.getpid()}")
+            shutil.rmtree(aside, ignore_errors=True)
+            os.rename(out_dir, aside)
         os.rename(staging, out_dir)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
+        if aside is not None and not out_dir.exists():
+            os.rename(aside, out_dir)         # 回滚:旧版整版还回去
         raise
+    finally:
+        if aside is not None and out_dir.exists():
+            shutil.rmtree(aside, ignore_errors=True)
     return [out_dir / name for name in sorted(blobs)]
+
+
+def _umask():
+    current = os.umask(0)
+    os.umask(current)
+    return current

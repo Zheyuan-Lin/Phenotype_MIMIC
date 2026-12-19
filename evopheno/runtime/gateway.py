@@ -70,6 +70,12 @@ class Endpoint:
         adapters.path_for(api)
         if adapter_mode not in adapters.ADAPTER_MODES:
             fail(f"适配模式非法:{adapter_mode!r}")
+        # 原生工具调用挂在 chat 的 message.tool_calls 上,completions 接口根本
+        # 没有这个字段 —— 这个组合下每个良构回复都会解析成 SCHEMA,整轮把预算
+        # 烧成一堆记在模型头上的 FAIL(code review 2026-12-19)。构造时就拦。
+        if api == "completions" and adapter_mode == "native_tools":
+            fail("completions 接口没有原生工具调用通道 —— 这个组合下每个任务都会"
+                 "失败成 SCHEMA。改用 json_action,或换 chat 接口。")
         for name, value in (("served_model_id", served_model_id),
                             ("service_revision", service_revision)):
             if not isinstance(value, str) or not value.strip():
@@ -193,11 +199,16 @@ class Gateway:
             try:
                 reply = self._transport(url, body, self.timeout)
             except urllib.error.HTTPError as err:
-                if err.code in (401, 403):
-                    # 授权失败是**配置问题**,阻断该配置,不记成一次任务失败
+                # 4xx 基本都是**配置问题**:401/403 未授权、404 路径或服务名不对、
+                # 400 多半是提示超长。它们对整轮的每个任务都会复现,记成逐任务的
+                # 技术失败等于把一个配置错误摊成几千行 FAIL(code review 2026-12-19)。
+                ticket.settle()          # 请求确实发出去了,先记进 used
+                if 400 <= err.code < 500 and err.code not in (408, 429):
                     raise ConfigurationBlocked(
-                        f"服务返回 {err.code} —— 未授权。阻断该配置,"
-                        "排查后新建运行,不得当成一次模型错误") from err
+                        f"服务返回 {err.code} —— 配置层面的失败(未授权、路径或"
+                        "服务名不符、请求不合法)。阻断该配置,排查后新建运行,"
+                        "不得当成一次模型错误") from err
+                # 5xx 与 408/429 是暂时不可用,按冻结策略退避重试(§04.4)
                 receipt.update(error_code="TIMEOUT", http_status=err.code,
                                finish_reason=None, ended_at=time.time())
                 self.receipts.append(receipt)

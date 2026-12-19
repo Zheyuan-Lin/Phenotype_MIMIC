@@ -120,11 +120,17 @@ class Scheduler:
             return lease
 
     def budget(self, holder, **caps):
-        """按 (运行, 任务) 建**唯一**预算。父子分支共用这一份。"""
-        key = self._resolve(holder)
-        if key not in self._budget:
-            self._budget[key] = Budget(**caps)
-        return self._budget[key]
+        """按 (运行, 任务) 建**唯一**预算。父子分支共用这一份。
+
+        校验与登记在同一段临界区里 —— 分开的话两个线程能同时通过"还没登记"
+        的检查,后一个把前一个覆盖掉,而拿着前一份的调用方还在照常花
+        (code review 2026-12-19;窗口很窄,未能实测复现)。
+        """
+        with self._lock:
+            key = self._resolve_locked(holder)
+            if key not in self._budget:
+                self._budget[key] = Budget(**caps)
+            return self._budget[key]
 
     def _resolve(self, holder):
         with self._lock:

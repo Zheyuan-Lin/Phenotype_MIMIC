@@ -13,16 +13,36 @@ D 不是历史上的多标签 zero-shot。它是受同一证据合同约束的�
 
 from ..contract import DataError, fail
 from ..skills import prompts
+from . import adapters
 from .gateway import ConfigurationBlocked
 
 #: 工具名 -> 工作区方法。网关解析出的动作先在这里验名称与权限(§05.3 第 2 步)。
+#:
+#: **参数按白名单转发**,不是 `**args` 直灌 —— `charged` 与 `page_size` 是运行时
+#: 的内部开关,模型传 `{"charged": false}` 就能把 tool_steps 的上限整个绕开
+#: (code review 2026-12-19)。白名单取自 adapters.TOOL_SCHEMAS。
 TOOL_CALLS = {
     "read_definition": lambda ws, args: ws.read_definition(),
-    "read_note": lambda ws, args: ws.read_note(**args),
-    "search_note": lambda ws, args: ws.search_note(**args),
-    "read_context": lambda ws, args: ws.read_context(**args),
-    "record_evidence": lambda ws, args: ws.record_evidence(**args),
+    "read_note": lambda ws, args: ws.read_note(unit_ids=args.get("unit_ids"),
+                                               cursor=args.get("cursor")),
+    "search_note": lambda ws, args: ws.search_note(args["queries"],
+                                                   cursor=args.get("cursor")),
+    "read_context": lambda ws, args: ws.read_context(args["anchor"],
+                                                     radius=args.get("radius", 1)),
+    "record_evidence": lambda ws, args: ws.record_evidence(
+        args["unit"], args["quote"], args["role"],
+        when=args.get("when"), subject=args.get("subject")),
 }
+
+
+def _checked_args(name, args):
+    """动作参数只允许 schema 里声明的键(§06「额外键按 SCHEMA 拒绝」)。"""
+    allowed = set(adapters.TOOL_SCHEMAS.get(name, {}))
+    stray = sorted(set(args) - allowed)
+    if stray:
+        fail(f"{name} 收到 schema 之外的参数 {stray} —— 运行时的内部开关"
+             "(charged、page_size)不受模型控制")
+    return args
 
 
 def _coverage_word(ws):
@@ -50,21 +70,20 @@ def _initial_view(ws, *, context_tokens=DEFAULT_CONTEXT_TOKENS):
 
     首屏由系统提供,不计工具步(§02.3)。
     """
-    everything = ws.read_note(charged=False, page_size=1 << 30)["units"]
+    # 先只问有哪些单元、多大,**不登记可见性**。原先用 read_note 取全量再裁剪
+    # 返回值,而 read_note 的副作用已经把全集标成 included,于是预算对每轮重算
+    # 视图的 V0 完全失效(code review 2026-12-19)。
+    catalogue = ws.catalogue()
     budget_bytes = context_tokens * BYTES_PER_TOKEN
-    total = sum(u["end"] - u["start"] for u in everything)
-    if total <= budget_bytes:
-        return everything
-    # 放不下就给**共同的固定首屏**,未读范围照常暴露给两组(§05.2)。
-    # D 对部分阅读不能用 NO_MENTION —— 这条由 validate 的覆盖检查保证。
-    kept, spent = [], 0
-    for unit in everything:
+    spent, keep = 0, []
+    for unit in catalogue:
         size = unit["end"] - unit["start"]
-        if spent + size > budget_bytes:
-            break
-        kept.append(unit)
+        if keep and spent + size > budget_bytes:
+            break          # 放不下就给**共同的固定首屏**,未读范围照常暴露(§05.2)
+        keep.append(unit["id"])
         spent += size
-    return kept or everything[:1]
+    ws.include(keep)
+    return ws.read_note(keep, page_size=len(keep), charged=False)["units"]
 
 
 def _view_units(ws):
@@ -196,13 +215,24 @@ def run_agent(ws, gateway, budget, scheduler, task_key, *,
             continue
 
         if name == "review":
-            feedback = _run_review(ws, gateway, budget, task_key, args, step)
+            # 子任务故障只返回父任务,**不强制终止整项**(§02.4)—— 所以复核里的
+            # 任何 DataError 都不该穿出循环把任务停在 RUNNING
+            # (code review 2026-12-19:非法 finding 会让审计表一行都没有)。
+            try:
+                feedback = _run_review(ws, gateway, budget, task_key, args, step)
+            except ConfigurationBlocked:
+                raise
+            except DataError as err:
+                if "预算耗尽" in str(err):
+                    return _terminal_on_exhaustion(scheduler, task_key, err), receipt
+                feedback = _observation_notice(
+                    "review", {"status": "rejected", "reason": str(err)[:120]})
             continue
 
         if name not in TOOL_CALLS:
             return scheduler.commit(task_key, "FAIL", reason="SCHEMA"), receipt
         try:
-            observation = TOOL_CALLS[name](ws, args)
+            observation = TOOL_CALLS[name](ws, _checked_args(name, args))
         except DataError as err:
             if "预算耗尽" in str(err):               # 工具步耗尽也是任务局部失败
                 return _terminal_on_exhaustion(scheduler, task_key, err), receipt
