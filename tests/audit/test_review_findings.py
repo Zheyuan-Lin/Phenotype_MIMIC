@@ -67,10 +67,18 @@ def test_a_malformed_review_does_not_strand_the_task():
 def test_opening_budget_constrains_both_arms():
     """原先 read_note 的副作用把全集标成 included,预算只约束 D。"""
     ws = workspace()
-    kept = _initial_view(ws, context_tokens=10)
+    # 预算要先扣掉系统提示和定义卡的固定开销,所以小值得取在那之上 ——
+    # 低于固定开销是配置错误,不是"截得很短"。
+    kept = _initial_view(ws, context_tokens=1030)
     assert len(kept) < 199
     assert len(ws.spans()["included"]) == len(kept)
     assert len(_view_units(ws)) == len(kept)
+
+
+def test_a_context_window_below_the_frame_is_a_configuration_error():
+    """连系统提示和定义卡都放不下,不该当成"视图很小"继续跑。"""
+    with pytest.raises(DataError, match="是配置错误"):
+        _initial_view(workspace(), context_tokens=10)
 
 
 def test_catalogue_does_not_mark_anything_visible():
@@ -313,3 +321,24 @@ def test_note_hashes_reach_the_scorer():
         assert rows[run][0]["note_sha256"] == note
     # 过得了 reconcile —— 这正是原先断掉的那一步
     assert unify(rows["D"], rows["V0"], m)[0]["doc_key"] == "demo"
+
+
+def test_the_opening_view_is_budgeted_on_the_rendered_payload():
+    """首屏预算要按**渲染后**的载荷算,不按正文字节算。
+
+    原先只数正文长度。实测 516 份 Build 小结:渲染后的 JSON 约为正文的 1.6–2.0 倍
+    (行号、引号、分隔符),于是 8k 的 context_tokens 下 8,256 个任务一个都没被截断,
+    实际载荷却到 14k token。覆盖写着 FULL,服务端会静默截尾,
+    `NO_MENTION` 就凭一段没看全的正文拿到 NEG。
+    """
+    from evopheno.runtime.loop import (FRAME_BYTES, LINE_OVERHEAD_BYTES,
+                                       _initial_view)
+    from evopheno.skills import prompts
+
+    ws = workspace()
+    units = _initial_view(ws, context_tokens=4000)
+    rendered = len(prompts.system_for("direct")) + len(prompts.payload(
+        ws.read_definition(), units, "PARTIAL", confirmed_coverage="NONE"))
+    # 渲染后的载荷必须落在预算之内 —— 这正是原先不成立的那一条
+    assert rendered <= 4000 * 4 + FRAME_BYTES
+    assert LINE_OVERHEAD_BYTES > 0

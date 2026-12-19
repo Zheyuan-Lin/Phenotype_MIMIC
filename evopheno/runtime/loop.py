@@ -82,6 +82,14 @@ DEFAULT_CONTEXT_TOKENS = 12000
 #: 粗折算:每 token 约 4 字节。只用来决定"放不放得下",不冒充精确计数。
 BYTES_PER_TOKEN = 4
 
+#: 每行在**渲染后**的固定开销:`{"unit":"L0001","text":"…"},` 的框架字符,
+#: 外加 JSON 对转义字符的放大。实测 516 份 Build 小结,渲染后的载荷约为正文的
+#: 1.6–2.0 倍(2026-12-19 的 T02 预检)。
+LINE_OVERHEAD_BYTES = 28
+
+#: 系统提示 + 定义卡 + 外层结构的固定开销,按最长的一张卡取。
+FRAME_BYTES = 4096
+
 
 def _initial_view(ws, *, context_tokens=DEFAULT_CONTEXT_TOKENS):
     """共同起点:能放全文就给全文(§05.2「长文默认策略」)。
@@ -99,10 +107,18 @@ def _initial_view(ws, *, context_tokens=DEFAULT_CONTEXT_TOKENS):
     # 返回值,而 read_note 的副作用已经把全集标成 included,于是预算对每轮重算
     # 视图的 V0 完全失效(code review 2026-12-19)。
     catalogue = ws.catalogue()
-    budget_bytes = context_tokens * BYTES_PER_TOKEN
+    # **按渲染后的载荷算,不按正文字节算。** 原先只数正文长度,而真正占端点上下文
+    # 的是渲染后的 JSON:每行多出行号、引号和分隔符,整体约为正文的 1.6–2.0 倍。
+    # 于是 8k 的 context_tokens 下 8,256 个任务一个都不截断,实际载荷却到 14k token
+    # —— 覆盖写着 FULL,服务端却会静默截尾,`NO_MENTION` 就凭一段没看全的正文
+    # 拿到 NEG(2026-12-19 的 T02 预检;验收项 T01「未知时不能宣称全文」)。
+    budget_bytes = context_tokens * BYTES_PER_TOKEN - FRAME_BYTES
+    if budget_bytes <= 0:
+        fail(f"context_tokens={context_tokens} 连系统提示和定义卡都放不下 —— "
+             "这不是一次任务失败,是配置错误")
     spent, keep = 0, []
     for unit in catalogue:
-        size = unit["end"] - unit["start"]
+        size = unit["end"] - unit["start"] + LINE_OVERHEAD_BYTES
         if keep and spent + size > budget_bytes:
             break          # 放不下就给**共同的固定首屏**,未读范围照常暴露(§05.2)
         keep.append(unit["id"])
