@@ -139,4 +139,8 @@ def test_d6_test_split_publishes_no_per_example_feedback(tmp_path):
     with pytest.raises(DataError, match="Test"):
         scoring.write(tmp_path / "m.json", {}, split="test", rows=[])
     scoring.write(tmp_path / "m.json", {}, split="test")
-    assert not (tmp_path / "feedback.jsonl").exists()
+    assert not list(tmp_path.glob("*feedback*"))
+    scoring.write(tmp_path / "a.metrics.json", {}, split="build", rows=[])
+    scoring.write(tmp_path / "b.metrics.json", {}, split="build", rows=[])
+    assert {p.name for p in tmp_path.glob("*.feedback.jsonl")} == {"a.feedback.jsonl",
+                                                                   "b.feedback.jsonl"}

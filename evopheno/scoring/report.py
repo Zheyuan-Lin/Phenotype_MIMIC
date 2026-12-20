@@ -56,7 +56,7 @@ def cost(run_dir):
 
 
 def write(out_path, result, *, split, rows=None):
-    """写 metrics.json;Build/Val 另写 feedback.jsonl(逐例对错)。"""
+    """写 <名>.metrics.json;Build/Val 另写同前缀的 <名>.feedback.jsonl(逐例对错)。"""
     if rows is not None and split not in FEEDBACK_SPLITS:
         fail(f"{split} 不发布逐例反馈 —— Test 只出汇总")
     out_path = pathlib.Path(out_path).expanduser().resolve()
@@ -68,7 +68,9 @@ def write(out_path, result, *, split, rows=None):
                                        indent=1, sort_keys=True) + "\n")
         if rows is None:
             return out_path
-        with open(out_path.with_name("feedback.jsonl"), "w", encoding="utf-8") as fh:
+        # 与 metrics 同名前缀,同一目录下多个模型的逐例反馈不会互相覆盖
+        feedback = out_path.with_name(out_path.name.split(".")[0] + ".feedback.jsonl")
+        with open(feedback, "w", encoding="utf-8") as fh:
             for r in rows:
                 fh.write(json.dumps({k: r[k] for k in r if k != "patient"},
                                     ensure_ascii=False) + "\n")
