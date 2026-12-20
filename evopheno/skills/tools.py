@@ -94,33 +94,46 @@ def analyze_events(task, args):
 
 
 def verify_criteria(task, args):
-    """S10:把模型的条件认领挂到冻结条件树上,程序只复算阈值。标签由模型决定。"""
+    """S10:把模型的认领挂到本卡的三段原文上(阳性规则 / 单独不足 / 时间窗)。
+
+    程序只做归档与冲突标记,不判满足与否,也不给标签。同一条件既被认领 met 又被
+    认领 not_met 时,两边证据都保留,状态记 unresolved 并标 conflict。
+    """
     if not task.criteria:
         fail("no frozen criteria for this phenotype")
     known = {c["id"]: c for c in task.criteria["criteria"]}
     units = {u["id"] for u in task.units}
     claims = {}
     for claim in args.get("claims") or ():
+        if not isinstance(claim, dict):
+            fail("each claim must be an object")
         cid = claim.get("criterion_id")
         if cid not in known:
             fail(f"unknown criterion {cid!r}; choose from {sorted(known)}")
-        if claim.get("status") not in _criteria.CLAIM_STATUSES:
+        status = claim.get("status")
+        if status not in _criteria.CLAIM_STATUSES:
             fail(f"status must be one of {list(_criteria.CLAIM_STATUSES)}")
-        bad = [line for line in claim.get("lines", ()) if line not in units]
+        lines = claim.get("lines") or []
+        if not isinstance(lines, list):
+            fail("lines must be an array of line ids")
+        bad = [line for line in lines if line not in units]
         if bad:
             fail(f"lines do not exist: {bad[:5]}")
-        claims[cid] = claim
+        claims.setdefault(cid, {}).setdefault(status, [])
+        claims[cid][status] += [line for line in lines if line not in claims[cid][status]]
     rows = []
     for c in task.criteria["criteria"]:
-        claim = claims.get(c["id"], {})
-        rows.append({"criterion_id": c["id"], "field": c["field"], "text": c["text"],
-                     "threshold": c["threshold"],
-                     "status": claim.get("status", "unresolved"),
-                     "lines": list(claim.get("lines", ())),
-                     "arithmetic": _criteria.compare(c["threshold"], claim.get("value"),
-                                                     claim.get("unit"))})
-    return {"group": task.criteria["group"], "criteria": rows,
-            "note": "unresolved means no evidence yet, not refuted; the label is yours"}
+        by_status = claims.get(c["id"], {})
+        conflict = "met" in by_status and "not_met" in by_status
+        decided = [s for s in ("met", "not_met") if s in by_status]
+        status = decided[0] if len(decided) == 1 else "unresolved"
+        rows.append({"criterion_id": c["id"], "kind": c["kind"], "text": c["text"],
+                     "status": status, "conflict": conflict,
+                     "lines": {s: by_status[s] for s in by_status}})
+    return {"criteria": rows,
+            "note": "insufficient_alone limits what a single clue proves; it never "
+                    "decides the label. unresolved means no evidence yet, not refuted. "
+                    "The label is yours."}
 
 
 TOOLS = {t.name: t for t in (
@@ -145,11 +158,10 @@ TOOLS = {t.name: t for t in (
          corrects="既往与本次、患者与亲属、否定与疑似的混淆",
          risks="模型填错属性后被当作已核实", run=analyze_events),
     Tool("verify_criteria",
-         {"claims": "array of {criterion_id, status: supported|refuted|unresolved, "
-                    "lines, value?, unit?}; omit to read the criteria"},
-         "S10: check your evidence against this definition's frozen criteria; "
-         "thresholds are computed for you.",
-         corrects="阈值、单位、AND/OR 与排除范围的逻辑错误",
-         risks="条件树录入错误会系统性带偏;未认领条件被读成不满足",
-         run=verify_criteria),
+         {"claims": "array of {criterion_id, status: met|not_met|unresolved, lines}; "
+                    "omit to read the criteria"},
+         "S10: check your evidence against this definition's positive rule, "
+         "insufficient-alone limits and time window.",
+         corrects="把单独不足的线索当成证据;窗口外证据;复合规则只满足一半",
+         risks="模型把复合规则误认领为 met", run=verify_criteria),
 )}

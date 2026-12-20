@@ -19,6 +19,7 @@
 
 import argparse
 import asyncio
+import hashlib
 import json
 import pathlib
 import statistics
@@ -26,7 +27,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from evopheno import DataError, data, prompts, runner, strategies  # noqa: E402
+from evopheno import DataError, data, prompts, runner, scoring, strategies  # noqa: E402
 from evopheno.client import Client, Endpoint, endpoint_from_env, render  # noqa: E402
 from evopheno.config import RunConfig                              # noqa: E402
 from evopheno.skills import criteria as _criteria                  # noqa: E402
@@ -101,6 +102,32 @@ async def measure(tasks, base, library, client, config, *, width=16):
             "output_reserve": max_tokens, "over_limit": over}
 
 
+def load_opinions(config, tasks, library):
+    """arbitrate 的两份缓存意见:同分区、同清单、同定义卡,逐键核对后读入。
+
+    返回 (opinions, fingerprints)。意见是预测产物 —— 这里不读、也读不到参考。
+    """
+    want = {"split": config.split,
+            "tasks_sha256": data.sha256(json.dumps(tasks, sort_keys=True)),
+            "cards": library.digest()}
+    opinions, prints = {}, {}
+    for role, path in sorted(config.opinions.items()):
+        run_dir = pathlib.Path(path)
+        meta = json.loads((run_dir / "run.json").read_text())
+        got = {"split": meta["config"]["split"], "tasks_sha256": meta["tasks_sha256"],
+               "cards": meta["cards"]}
+        for field, value in want.items():
+            if got[field] != value:
+                raise DataError(f"意见 {role}({path})的 {field} 与本次运行不同")
+        raw = (run_dir / "predictions.csv").read_bytes()
+        opinions[role] = scoring.load_predictions(run_dir / "predictions.csv", tasks,
+                                                  split=config.split)
+        prints[role] = {"run_id": meta["config"]["run_id"],
+                        "config_digest": meta["config_digest"],
+                        "predictions_sha256": hashlib.sha256(raw).hexdigest()}
+    return opinions, prints
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -122,7 +149,7 @@ def main():
                            else config.cards)
     criteria = None
     if config.criteria:
-        criteria = _criteria.load(json.loads(pathlib.Path(config.criteria).read_text()),
+        criteria = _criteria.load(json.loads((base / config.criteria).read_text()),
                                   library)
 
     docs = data.roster(base, config.split, patients=args.patients)
@@ -136,10 +163,14 @@ def main():
                          indent=1))
         return 0
 
+    opinions = prints = None
+    if config.strategy == "arbitrate":
+        opinions, prints = load_opinions(config, tasks, library)
     counts = asyncio.run(runner.run(
         config, tasks, load_note=lambda d, h: data.read_note(base, d, h),
-        library=library, clients=clients, strategy=strategies.build(config),
-        out_dir=args.out, criteria=criteria, resolve_unanswered=args.resolve_unanswered))
+        library=library, clients=clients, strategy=strategies.build(config, opinions),
+        out_dir=args.out, criteria=criteria, opinions=prints,
+        resolve_unanswered=args.resolve_unanswered))
     print("终态分布:", json.dumps(counts))
     peak = {role: c.peak_in_flight for role, c in clients.items()}
     print("在途峰值:", json.dumps(peak))

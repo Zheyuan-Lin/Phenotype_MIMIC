@@ -63,14 +63,18 @@ class Writer:
         self._fh.close()
 
 
-def manifest(config, tasks, library, clients, criteria=None):
+def manifest(config, tasks, library, clients, criteria=None, opinions=None):
     """run.json 的内容。续跑时必须逐字相同。"""
-    return {"config": config.record(), "config_digest": config.digest(),
+    out = {"config": config.record(), "config_digest": config.digest(),
             "tasks_sha256": data.sha256(json.dumps(tasks, sort_keys=True)),
             "k": len(tasks),
             "cards": library.digest(), "prompts": prompts.digest(),
             "criteria": criteria["digest"] if criteria else None,
             "endpoints": {role: c.endpoint.fingerprint() for role, c in clients.items()}}
+    if opinions is not None:
+        # 缓存意见的来源与指纹:换了意见文件就是另一份输入,续跑会被拒绝
+        out["opinions"] = opinions
+    return out
 
 
 def state(out_dir, tasks):
@@ -108,7 +112,7 @@ class Lock:
 
 
 async def run(config, tasks, *, load_note, library, clients, strategy, out_dir,
-              criteria=None, resolve_unanswered=False, workers=None):
+              criteria=None, opinions=None, resolve_unanswered=False, workers=None):
     """跑完清单里剩余的任务,返回终态计数。
 
     Args:
@@ -116,6 +120,7 @@ async def run(config, tasks, *, load_note, library, clients, strategy, out_dir,
         load_note: `(doc_key, note_sha256) -> str`,读取时核对哈希。
         clients: 角色 → `client.Client`。
         criteria: `skills.criteria.load` 的结果;开放 S10 时必须给。
+        opinions: arbitrate 的缓存意见指纹(来源运行、predictions.csv 的 sha256),进 run.json。
         strategy: `strategies.build(config)`。
         resolve_unanswered: 人工核查过“发出后无回执”的任务后,按登记政策把它们
             统一记为 FAIL(INTERRUPTED)。不会重发。
@@ -124,13 +129,13 @@ async def run(config, tasks, *, load_note, library, clients, strategy, out_dir,
     with data.private_files():
         return await _run(config, tasks, load_note=load_note, library=library,
                           clients=clients, strategy=strategy, out_dir=out_dir,
-                          criteria=criteria, resolve_unanswered=resolve_unanswered,
-                          workers=workers)
+                          criteria=criteria, opinions=opinions,
+                          resolve_unanswered=resolve_unanswered, workers=workers)
 
 
 async def _run(config, tasks, *, load_note, library, clients, strategy, out_dir,
-               criteria, resolve_unanswered, workers):
-    expected = manifest(config, tasks, library, clients, criteria)
+               criteria, opinions, resolve_unanswered, workers):
+    expected = manifest(config, tasks, library, clients, criteria, opinions)
     run_json = out_dir / "run.json"
     if run_json.exists():
         if json.loads(run_json.read_text()) != json.loads(json.dumps(expected)):

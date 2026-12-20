@@ -73,6 +73,9 @@ class Budget:
         return {**self.used, "usage_missing": self.usage_missing}
 
 
+TOOL_BUDGET_EXHAUSTED = "tool budget exhausted; submit your label"
+
+
 class Context:
     """策略可用的受限接口。`clients` 是角色 → Client。"""
 
@@ -124,8 +127,11 @@ class Context:
         """执行一项已开放的技能。参数不合法返回错误观察,不抛出。"""
         if name not in self.skills:
             observation = {"error": f"tool {name!r} is not available"}
+        elif self.budget.used["tool_steps"] >= self.budget.caps["tool_steps"]:
+            # 工具次数用完只结束这一步,不结束任务:模型还能用剩下的请求提交。
+            # 否则多用工具的配置会因 FAIL(BUDGET) 吃亏,比较就不公平。
+            observation = {"error": TOOL_BUDGET_EXHAUSTED}
         else:
-            self.budget.check("tool_steps")
             self.budget.used["tool_steps"] += 1
             try:
                 observation = _tools.TOOLS[name].run(self.task, args)

@@ -229,3 +229,18 @@ def reference(base, keys):
     if missing:
         fail(f"参考表缺 {len(missing)} 个键,例如 {missing[:3]} —— 缺行阻断,显式缺失才合法")
     return out
+
+
+def scoring_inputs(base, tasks, split):
+    """评分器的公共准备:从受控名册重建清单逐键比对(D2),核分区,取患者映射与参考。
+
+    返回 (keys, reference, patient_of)。
+    """
+    docs = sorted({t["doc_key"] for t in tasks})
+    if expand(note_hashes(base, docs)) != [dict(t) for t in tasks]:
+        fail("运行目录里的 tasks.csv 与受控名册重建的清单不一致")
+    owner = check_partition(_rows(base / "controlled" / "split.csv"))
+    if any(owner[d][1] != split for d in docs):
+        fail(f"清单含不属于 {split} 的小结")
+    keys = [(t["doc_key"], t["phenotype"]) for t in tasks]
+    return keys, reference(base, keys), {d: owner[d][0] for d in docs}

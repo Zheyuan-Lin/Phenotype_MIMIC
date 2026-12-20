@@ -5,12 +5,16 @@
 """
 
 from .agent import agent
+from .arbitrate import arbitrate
 from .review import with_review
 from .zeroshot import zeroshot
 
 STRATEGIES = {"zeroshot": zeroshot, "agent": agent}
 
 
-def build(config):
+def build(config, opinions=None):
+    """opinions 只给 arbitrate:{"primary": 预测, "reviewer": 预测}。"""
+    if config.strategy == "arbitrate":
+        return arbitrate(opinions, config.seed)
     strategy = STRATEGIES[config.strategy]
     return with_review(strategy, config.review) if config.review else strategy

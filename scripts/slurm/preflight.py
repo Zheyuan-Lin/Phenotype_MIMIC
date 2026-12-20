@@ -41,13 +41,12 @@ def _cards(args, config):
     return f"{len(PHENOTYPES)} 张,digest={library.digest()}"
 
 
-@check("条件集与卡逐字一致")
+@check("条件集是卡的整段原文")
 def _criteria(args, config):
     if not config.criteria:
         return "本配置未开放 S10"
-    blob = json.loads(pathlib.Path(config.criteria).read_text())
-    if not blob.get("approved"):
-        raise DataError("条件集 approved 为假 —— 结构读法应与定义卡一同确认")
+    blob = json.loads((pathlib.Path(os.environ.get("E01_DATA_ROOT", ".")) /
+                       config.criteria).read_text())
     loaded = criteria.load(blob, load_library(args.cards))
     return f"digest={loaded['digest'][:16]}"
 

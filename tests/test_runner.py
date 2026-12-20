@@ -235,3 +235,49 @@ def test_a_note_that_does_not_fit_fails_only_its_own_tasks(tmp_path, library):
     assert {r["doc_key"] for r in rows if r["final_state"] == "FAIL"} == {"d2"}
     events = runner.read_jsonl(tmp_path / "r" / "events.jsonl")
     assert sum(e["kind"] == "not_sent" and e["first_turn"] for e in events) == 16
+
+
+def test_arbitrate_records_opinions_and_refuses_a_changed_one(tmp_path, library):
+    base, tasks = prepare(tmp_path)
+    opinions = {"primary": {(t["doc_key"], t["phenotype"]): "1" for t in tasks},
+                "reviewer": {(t["doc_key"], t["phenotype"]): "1" for t in tasks}}
+    cfg = config(strategy="arbitrate", opinions={"primary": "p", "reviewer": "r"},
+                 seed=1)
+    prints = {"primary": {"predictions_sha256": "a"}, "reviewer": {"predictions_sha256": "b"}}
+
+    def once(p):
+        c = client(FakeEndpoint())
+        return asyncio.run(runner.run(
+            cfg, tasks, load_note=lambda d, h: data.read_note(base, d, h), library=library,
+            clients={"main": c}, strategy=strategies.build(cfg, opinions),
+            out_dir=tmp_path / "r", opinions=p)), c
+
+    counts, c = once(prints)
+    assert counts == {"1": 48} and c.peak_in_flight == 0          # 全部一致,零请求
+    assert json.loads((tmp_path / "r" / "run.json").read_text())["opinions"] == prints
+    changed = {**prints, "reviewer": {"predictions_sha256": "c"}}
+    with pytest.raises(DataError, match="run.json"):
+        once(changed)
+
+
+def test_tool_usage_is_derived_from_the_logs(tmp_path, library):
+    base, tasks = prepare(tmp_path)
+    replies = {}
+
+    def script(body):
+        key = json.dumps(user_payload(body)["definition"]["phenotype"])
+        n = replies[key] = replies.get(key, 0) + 1
+        if user_payload(body)["definition"]["phenotype"] == "hfref" and n % 2:
+            return '{"action": "discover_evidence", "args": {"concepts": ["patient"]}}'
+        return '{"action": "submit", "args": {"label": 0}}'
+
+    cfg = config(strategy="agent", skills=["search_note", "discover_evidence"],
+                 budget={"model_requests": 4, "tool_steps": 3})
+    go(base, tasks, library, FakeEndpoint(script), tmp_path / "r", cfg, concurrency=1)
+    usage = scoring.tool_usage(tmp_path / "r")
+    hfref = sum(t["phenotype"] == "hfref" for t in tasks)
+    assert usage["calls_by_name"] == {"discover_evidence": hfref}
+    assert usage["tasks_using_advanced"] == hfref
+    assert usage["calls_by_phenotype"] == {"hfref": {"discover_evidence": hfref}}
+    assert usage["turns"] == {"1": len(tasks) - hfref, "2": hfref}
+    assert scoring.cost(tmp_path / "r")["tool_calls_by_name"] == {"discover_evidence": hfref}

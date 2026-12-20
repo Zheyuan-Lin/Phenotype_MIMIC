@@ -12,10 +12,7 @@
 """
 
 import argparse
-import csv
-import datetime
 import json
-import os
 import pathlib
 import sys
 
@@ -32,25 +29,6 @@ def load_run(run_dir):
     return meta, tasks
 
 
-def log_scoring(base, split, meta, args):
-    """每次评分追加一行到受控区,用来披露 Test 的使用次数(docs 02)。返回此前同分区次数。"""
-    path = base / "controlled" / "scoring_log.jsonl"
-    prior = 0
-    if path.exists():
-        prior = sum(json.loads(line)["split"] == split
-                    for line in path.read_text().splitlines() if line.strip())
-    entry = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "split": split,
-             "run": meta["config"]["run_id"], "candidate": args.candidate,
-             "out": str(pathlib.Path(args.out).resolve()), "feedback": args.feedback}
-    old = os.umask(0o077)
-    try:
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    finally:
-        os.umask(old)
-    return prior
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -65,17 +43,7 @@ def main():
     base = data.root()
     meta, tasks = load_run(args.run)
     split = meta["config"]["split"]
-    # 任务清单从受控名册独立重建,再与运行目录里的那份逐键比对(D2)
-    docs = sorted({t["doc_key"] for t in tasks})
-    rebuilt = data.expand(data.note_hashes(base, docs))
-    if rebuilt != [dict(t) for t in tasks]:
-        fail("运行目录里的 tasks.csv 与受控名册重建的清单不一致")
-    owner = data.check_partition(list(csv.DictReader(open(base / "controlled" / "split.csv"))))
-    if any(owner[d][1] != split for d in docs):
-        fail(f"清单含不属于 {split} 的小结")
-    patient_of = {d: owner[d][0] for d in docs}
-    keys = [(t["doc_key"], t["phenotype"]) for t in tasks]
-    reference = data.reference(base, keys)
+    keys, reference, patient_of = data.scoring_inputs(base, tasks, split)
     preds = scoring.load_predictions(pathlib.Path(args.run) / "predictions.csv", tasks,
                                      split=split)
 
@@ -98,7 +66,9 @@ def main():
                   "cost": {"baseline": scoring.cost(args.run),
                            "candidate": scoring.cost(args.candidate)}}
     scoring.write(args.out, result, split=split, rows=rows if args.feedback else None)
-    prior = log_scoring(base, split, meta, args)
+    prior = scoring.log_scoring(base, {
+        "split": split, "run": meta["config"]["run_id"], "candidate": args.candidate,
+        "out": str(pathlib.Path(args.out).resolve()), "feedback": args.feedback})
     print("已写入", args.out)
     if split == "test":
         print(f"注意:这是第 {prior + 1} 次对 Test 评分(记录在 controlled/scoring_log.jsonl)")

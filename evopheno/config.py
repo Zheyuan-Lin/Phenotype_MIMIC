@@ -9,7 +9,7 @@ import json
 
 from .core import SPLITS, fail
 
-STRATEGIES = ("zeroshot", "agent")
+STRATEGIES = ("zeroshot", "agent", "arbitrate")
 
 #: 复核分歧时的裁决方式,须在运行前登记(docs 04)。
 #: `reviewer`:采纳复核答案。`adjudicate`:再开一次知情裁决调用。
@@ -52,6 +52,9 @@ class RunConfig:
     frozen: bool = False
     cards: str = "controlled/frozen_cards.json"
     criteria: str = None
+    #: 仅 arbitrate:两份已完成运行的目录 {"primary": …, "reviewer": …}。
+    #: 缓存意见是预测产物,永远不是参考。
+    opinions: dict = None
 
     def __post_init__(self):
         if not self.run_id or "/" in self.run_id:
@@ -78,6 +81,15 @@ class RunConfig:
         unknown = set(self.budget) - set(DEFAULT_BUDGET)
         if unknown:
             fail(f"预算含未知字段 {sorted(unknown)}")
+        if self.strategy == "arbitrate":
+            if not self.opinions or set(self.opinions) != {"primary", "reviewer"}:
+                fail("arbitrate 需要 opinions = {primary: 运行目录, reviewer: 运行目录}")
+            if self.skills or self.review:
+                fail("arbitrate 不调工具,也不再套复核")
+            if self.budget["model_requests"] != 1:
+                fail("arbitrate 只在分歧时发一次请求:model_requests 必须为 1")
+        elif self.opinions:
+            fail("只有 arbitrate 使用 opinions")
         if "verify_criteria" in self.skills and not self.criteria:
             fail("开放 verify_criteria 需要冻结条件集 criteria")
 
@@ -93,6 +105,9 @@ class RunConfig:
     def record(self):
         out = dataclasses.asdict(self)
         out["skills"] = list(self.skills)
+        if out["opinions"] is None:
+            # 非 arbitrate 配置不记这一项,已有运行的 config_digest 因而不变,续跑不受影响
+            del out["opinions"]
         return out
 
     def digest(self):

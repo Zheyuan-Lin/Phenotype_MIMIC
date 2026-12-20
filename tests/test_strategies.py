@@ -53,6 +53,17 @@ def test_unavailable_tool_is_refused():
     assert ctx.budget.used["tool_steps"] == 0
 
 
+def test_exhausted_tool_budget_lets_the_agent_still_submit():
+    search = '{"action": "search_note", "args": {"queries": ["patient"]}}'
+    fake = scripted(search, search, search, '{"action": "submit", "args": {"label": 1}}')
+    outcome, log, ctx = run_task(agent, fake, budget={**BIG, "tool_steps": 2},
+                                 skills=("search_note",))
+    assert outcome.label == 1
+    assert ctx.budget.used["tool_steps"] == 2
+    tools = [e for e in log if e["kind"] == "tool"]
+    assert len(tools) == 3 and "exhausted" in tools[-1]["observation"]["error"]
+
+
 @pytest.mark.parametrize("initial,review,adjudication,rule,want,path", [
     ("1", "1", None, "reviewer", 1, "agree"),
     ("1", "0", None, "reviewer", 0, "reviewer"),          # 分歧改对或改错由评分决定
@@ -110,3 +121,73 @@ def test_ag3_tools_never_turn_a_miss_into_a_label():
     obs = [e for e in log if e["kind"] == "tool"][0]["observation"]
     assert obs["matched_lines"] == 0 and "label" not in obs
     assert outcome.label == 1                      # 最终标签由模型独立决定
+
+
+# ------------------------------------------------------------ B2 · 缓存意见仲裁
+
+from conftest import config                                          # noqa: E402
+from evopheno import DataError                                       # noqa: E402
+from evopheno.strategies import arbitrate                            # noqa: E402
+
+KEY = ("d1", "hfref")
+
+
+def arb(primary, reviewer, *replies, seed=7):
+    fake = scripted(*replies) if replies else FakeEndpoint()
+    strategy = arbitrate({"primary": {KEY: primary}, "reviewer": {KEY: reviewer}}, seed)
+    outcome, log, _ = run_task(strategy, fake)
+    return outcome, fake
+
+
+def test_b2_agreement_sends_nothing():
+    outcome, fake = arb("1", "1")
+    assert outcome.label == 1 and outcome.detail["path"] == "agree" and fake.bodies == []
+
+
+def test_b2_disagreement_sends_one_anonymous_request():
+    outcome, fake = arb("1", "0", '{"label": 0}')
+    assert outcome.label == 0 and len(fake.bodies) == 1
+    assert outcome.detail["path"] == "adjudicate" and outcome.detail["informed"] is True
+    payload = user_payload(fake.bodies[0])
+    assert sorted(r["label"] for r in payload["readers"]) == [0, 1]
+    assert [r["reader"] for r in payload["readers"]] == ["A", "B"]
+    text = json.dumps(fake.bodies[0])
+    for leak in ("primary", "reviewer", "gemma", "oss", "B1"):
+        assert leak not in text
+
+
+def test_b2_order_is_deterministic_and_varies_by_seed():
+    orders = {arb("1", "0", '{"label": 1}', seed=s)[0].detail["order"][0] for s in range(16)}
+    assert orders == {"primary", "reviewer"}
+    once = arb("1", "0", '{"label": 1}', seed=3)[0].detail["order"]
+    assert arb("1", "0", '{"label": 1}', seed=3)[0].detail["order"] == once
+
+
+@pytest.mark.parametrize("primary,reviewer,reason", [
+    ("FAIL", "1", "PRIMARY_FAILED"), ("1", "FAIL", "REVIEW_FAILED")])
+def test_b2_a_failed_opinion_is_a_failure_not_a_fallback(primary, reviewer, reason):
+    outcome, fake = arb(primary, reviewer)
+    assert outcome.label is None and outcome.reason == reason and fake.bodies == []
+
+
+def test_b2_unparseable_arbitration_fails():
+    outcome, _ = arb("1", "0", "yes")
+    assert outcome.label is None and outcome.reason == "ADJUDICATION_FAILED"
+
+
+@pytest.mark.parametrize("over,needle", [
+    ({}, "opinions"),
+    ({"opinions": {"primary": "a"}}, "opinions"),
+    ({"opinions": {"primary": "a", "reviewer": "b"}, "skills": ["search_note"]}, "工具"),
+    ({"opinions": {"primary": "a", "reviewer": "b"},
+      "budget": {"model_requests": 2}}, "model_requests"),
+])
+def test_b2_config_validation(over, needle):
+    with pytest.raises(DataError, match=needle):
+        config(strategy="arbitrate", **over)
+
+
+def test_opinions_only_for_arbitrate_and_absent_from_other_digests():
+    with pytest.raises(DataError, match="arbitrate"):
+        config(opinions={"primary": "a", "reviewer": "b"})
+    assert "opinions" not in config().record()

@@ -11,10 +11,11 @@ NOTE = ("PAST MEDICAL HISTORY:\nHistory of DVT in 2019.\nMother had DVT.\n\n"
         "HOSPITAL COURSE:\nLE duplex negative for DVT this admission.\n"
         "LVEF was 40% on echo.\n")
 
-HFREF = {"group": "ALL", "criteria": [
-    {"id": "hfref.I1", "field": "inclusion", "text": "Documented hfref.", "threshold": None},
-    {"id": "hfref.I2", "field": "inclusion", "text": "LVEF at most 40%",
-     "threshold": {"metric": "LVEF", "op": "<=", "value": 40.0, "unit": "%"}}]}
+HFREF = {"criteria": [
+    {"id": "hfref.I", "kind": "positive_rule",
+     "text": "Heart failure and LVEF of 40% or less."},
+    {"id": "hfref.L", "kind": "insufficient_alone", "text": "A low EF alone."},
+    {"id": "hfref.T", "kind": "time_window", "text": "Use this note."}]}
 
 
 def task(criteria=None):
@@ -78,16 +79,25 @@ def test_s9_rejects_unknown_lines_and_vocab(item, needle):
         run("analyze_events", {"items": [item]})
 
 
-@pytest.mark.parametrize("value,unit,want", [
-    (40, "%", True), (39.5, "%", True), (40.5, "%", False), (40, "mmHg", None)])
-def test_s10_threshold_on_and_around_the_boundary(value, unit, want):
+def test_s10_files_claims_without_deciding():
     out = run("verify_criteria", {"claims": [
-        {"criterion_id": "hfref.I2", "status": "supported", "lines": ["L0007"],
-         "value": value, "unit": unit}]}, criteria=HFREF)
+        {"criterion_id": "hfref.I", "status": "met", "lines": ["L0007"]}]}, criteria=HFREF)
     row = {r["criterion_id"]: r for r in out["criteria"]}
-    assert row["hfref.I2"]["arithmetic"]["satisfied"] is want
-    assert row["hfref.I1"]["status"] == "unresolved"            # 未认领 ≠ 不满足
+    assert row["hfref.I"]["status"] == "met" and row["hfref.I"]["lines"] == {"met": ["L0007"]}
+    assert row["hfref.L"]["status"] == "unresolved"             # 未认领 ≠ 不满足
+    assert row["hfref.L"]["kind"] == "insufficient_alone"
+    assert "never decides the label" in out["note"]
     assert "label" not in out
+
+
+def test_s10_conflicting_claims_keep_both_sides():
+    out = run("verify_criteria", {"claims": [
+        {"criterion_id": "hfref.I", "status": "met", "lines": ["L0007"]},
+        {"criterion_id": "hfref.I", "status": "not_met", "lines": ["L0002"]}]},
+        criteria=HFREF)
+    row = out["criteria"][0]
+    assert row["status"] == "unresolved" and row["conflict"] is True
+    assert row["lines"] == {"met": ["L0007"], "not_met": ["L0002"]}
 
 
 def test_s10_without_frozen_criteria_refuses():
@@ -97,5 +107,14 @@ def test_s10_without_frozen_criteria_refuses():
 
 def test_s10_rejects_unknown_criterion():
     with pytest.raises(DataError, match="unknown criterion"):
-        run("verify_criteria", {"claims": [{"criterion_id": "x", "status": "supported"}]},
+        run("verify_criteria", {"claims": [{"criterion_id": "x", "status": "met"}]},
             criteria=HFREF)
+
+
+def test_s10_rejects_old_statuses_and_missing_lines():
+    with pytest.raises(DataError, match="status"):
+        run("verify_criteria", {"claims": [{"criterion_id": "hfref.I",
+                                            "status": "supported"}]}, criteria=HFREF)
+    with pytest.raises(DataError, match="do not exist"):
+        run("verify_criteria", {"claims": [{"criterion_id": "hfref.I", "status": "met",
+                                            "lines": ["L9999"]}]}, criteria=HFREF)
