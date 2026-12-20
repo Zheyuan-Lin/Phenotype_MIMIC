@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/bash -l
 #SBATCH -J z-build
 #SBATCH -p batch
 #SBATCH -n 1
@@ -22,9 +22,9 @@
 set -uo pipefail
 umask 077
 
-module load python/3.13
-. .venv/bin/activate
-source scripts/slurm/env.sh
+# 环境装不起来就整体退出,不要逐个模型“预检未通过”地跳过
+module load python/3.13 && . .venv/bin/activate && source scripts/slurm/env.sh &&
+    python -c "import evopheno" || { echo "环境初始化失败"; exit 1; }
 
 RUNS=../runs/z-build
 BASE_URL=${EVO_LLM_BASE}
