@@ -96,3 +96,12 @@ radiology_detail.csv
 
 # 端点身份与凭据由受控环境注入,不进仓库(§04.1)
 scripts/slurm/env.sh
+
+# 运行与评分产物:events.jsonl 含病历原文,feedback.jsonl 含逐例金标。
+# 代码层面已拒绝把产物写进仓库,这里是第二道防线。
+*.jsonl
+runs/
+preflight/
+**/predictions.csv
+**/tasks.csv
+**/run.json

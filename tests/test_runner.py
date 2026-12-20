@@ -195,3 +195,23 @@ def test_zeroshot_config_cannot_open_tools():
         config(skills=["search_note"])
     with pytest.raises(DataError, match="一次"):
         config(budget={"model_requests": 2})
+
+
+def test_outputs_cannot_land_in_the_repo(tmp_path, library):
+    from evopheno.data import REPO
+    base, tasks = prepare(tmp_path)
+    with pytest.raises(DataError, match="仓库内"):
+        go(base, tasks, library, FakeEndpoint(), REPO / "runs" / "leak")
+    assert not (REPO / "runs" / "leak").exists()
+    with pytest.raises(DataError, match="仓库内"):
+        scoring.write(REPO / "metrics.json", {}, split="build")
+
+
+def test_run_outputs_are_owner_only(tmp_path, library):
+    import stat
+    base, tasks = prepare(tmp_path)
+    out = tmp_path / "r"
+    go(base, tasks, library, FakeEndpoint(), out)
+    assert stat.S_IMODE(out.stat().st_mode) == 0o700
+    for name in ("events.jsonl", "results.jsonl", "run.json", "tasks.csv", "predictions.csv"):
+        assert stat.S_IMODE((out / name).stat().st_mode) == 0o600, name

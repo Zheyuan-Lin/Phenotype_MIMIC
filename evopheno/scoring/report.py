@@ -4,12 +4,16 @@
 """
 
 import json
+import os
 import pathlib
 import statistics
 
 from ..core import fail
 
 FEEDBACK_SPLITS = ("build", "val", "synthetic")
+
+#: 评分器不依赖 data 模块(只依赖 core),所以仓库根在这里单独取。
+_REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _read_jsonl(path):
@@ -53,15 +57,21 @@ def cost(run_dir):
 
 def write(out_path, result, *, split, rows=None):
     """写 metrics.json;Build/Val 另写 feedback.jsonl(逐例对错)。"""
-    out_path = pathlib.Path(out_path)
-    out_path.write_text(json.dumps({"split": split, **result}, ensure_ascii=False,
-                                   indent=1, sort_keys=True) + "\n")
-    if rows is None:
-        return out_path
-    if split not in FEEDBACK_SPLITS:
+    if rows is not None and split not in FEEDBACK_SPLITS:
         fail(f"{split} 不发布逐例反馈 —— Test 只出汇总")
-    with open(out_path.with_name("feedback.jsonl"), "w", encoding="utf-8") as fh:
-        for r in rows:
-            fh.write(json.dumps({k: r[k] for k in r if k != "patient"},
-                                ensure_ascii=False) + "\n")
+    out_path = pathlib.Path(out_path).expanduser().resolve()
+    if out_path.parent == _REPO or _REPO in out_path.parents:
+        fail(f"{out_path} 在仓库内 —— 评分产物只能写到受控区")
+    old = os.umask(0o077)
+    try:
+        out_path.write_text(json.dumps({"split": split, **result}, ensure_ascii=False,
+                                       indent=1, sort_keys=True) + "\n")
+        if rows is None:
+            return out_path
+        with open(out_path.with_name("feedback.jsonl"), "w", encoding="utf-8") as fh:
+            for r in rows:
+                fh.write(json.dumps({k: r[k] for k in r if k != "patient"},
+                                    ensure_ascii=False) + "\n")
+    finally:
+        os.umask(old)
     return out_path

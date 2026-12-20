@@ -11,6 +11,7 @@
 预测侧只拿 `tasks()` 与 `read_note()`。`reference()` 与患者映射只给评分器。
 """
 
+import contextlib
 import csv
 import hashlib
 import os
@@ -22,6 +23,30 @@ from .core import PHENOTYPES, SPLITS, fail
 csv.field_size_limit(sys.maxsize)
 
 TASK_FIELDS = ("doc_key", "phenotype", "note_sha256")
+
+#: 仓库根目录。运行产物(含病历原文的 events.jsonl、逐例 feedback)绝不能落在这里:
+#: 仓库有公开远端,一次 `git add -A` 就是一次披露。
+REPO = pathlib.Path(__file__).resolve().parents[1]
+
+
+def guard_output(path):
+    """产物目录:拒绝仓库内路径,建成仅本人可读写(0700)。"""
+    path = pathlib.Path(path).expanduser().resolve()
+    if path == REPO or REPO in path.parents:
+        fail(f"产物目录 {path} 在仓库内 —— 运行产物含病历原文,只能写到受控区")
+    path.mkdir(parents=True, exist_ok=True)
+    path.chmod(0o700)
+    return path
+
+
+@contextlib.contextmanager
+def private_files():
+    """在此期间新建的文件仅本人可读写(umask 077)。"""
+    old = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(old)
 
 
 def root():

@@ -18,7 +18,6 @@ import asyncio
 import csv
 import json
 import os
-import pathlib
 
 from . import data, prompts
 from .core import FINAL_STATES, ConfigBlocked, fail
@@ -121,8 +120,16 @@ async def run(config, tasks, *, load_note, library, clients, strategy, out_dir,
         resolve_unanswered: 人工核查过“发出后无回执”的任务后,按登记政策把它们
             统一记为 FAIL(INTERRUPTED)。不会重发。
     """
-    out_dir = pathlib.Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = data.guard_output(out_dir)
+    with data.private_files():
+        return await _run(config, tasks, load_note=load_note, library=library,
+                          clients=clients, strategy=strategy, out_dir=out_dir,
+                          criteria=criteria, resolve_unanswered=resolve_unanswered,
+                          workers=workers)
+
+
+async def _run(config, tasks, *, load_note, library, clients, strategy, out_dir,
+               criteria, resolve_unanswered, workers):
     expected = manifest(config, tasks, library, clients, criteria)
     run_json = out_dir / "run.json"
     if run_json.exists():

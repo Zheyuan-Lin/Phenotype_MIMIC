@@ -5,10 +5,13 @@
     python3 scripts/run.py --config runs/z-oss120.json --out $RUNS/z-oss120 --measure
 
     # 干跑:真实正文走完整链路,回复由本地桩给出,不出本机
-    python3 scripts/run.py --config runs/z-oss120.json --out /tmp/dry --patients 5 --dry-run
+    python3 scripts/run.py --config runs/z-oss120.json --out $RUNS/dry --patients 5 --dry-run
 
     # 真实运行;中断后同一命令续跑
     python3 scripts/run.py --config runs/z-oss120.json --out $RUNS/z-oss120
+
+--out 必须在受控区(如 /labs/sarkerlab/zlin252/mipa/runs/),仓库内路径会被拒绝;
+不要用 /tmp:events.jsonl 含病历原文。
 
 端点身份由受控环境注入:EVO_<ALIAS>_{MODEL,ROUTE,API,CONTEXT},EVO_ALLOWED_HOSTS。
 正文不打印、不进摘要;本脚本只输出聚合数字。
