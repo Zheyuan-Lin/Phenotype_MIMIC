@@ -13,7 +13,9 @@
 
 import argparse
 import csv
+import datetime
 import json
+import os
 import pathlib
 import sys
 
@@ -28,6 +30,25 @@ def load_run(run_dir):
     meta = json.loads((run_dir / "run.json").read_text())
     tasks = data.read_tasks(run_dir / "tasks.csv")
     return meta, tasks
+
+
+def log_scoring(base, split, meta, args):
+    """每次评分追加一行到受控区,用来披露 Test 的使用次数(docs 02)。返回此前同分区次数。"""
+    path = base / "controlled" / "scoring_log.jsonl"
+    prior = 0
+    if path.exists():
+        prior = sum(json.loads(line)["split"] == split
+                    for line in path.read_text().splitlines() if line.strip())
+    entry = {"at": datetime.datetime.now().isoformat(timespec="seconds"), "split": split,
+             "run": meta["config"]["run_id"], "candidate": args.candidate,
+             "out": str(pathlib.Path(args.out).resolve()), "feedback": args.feedback}
+    old = os.umask(0o077)
+    try:
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    finally:
+        os.umask(old)
+    return prior
 
 
 def main():
@@ -77,7 +98,10 @@ def main():
                   "cost": {"baseline": scoring.cost(args.run),
                            "candidate": scoring.cost(args.candidate)}}
     scoring.write(args.out, result, split=split, rows=rows if args.feedback else None)
+    prior = log_scoring(base, split, meta, args)
     print("已写入", args.out)
+    if split == "test":
+        print(f"注意:这是第 {prior + 1} 次对 Test 评分(记录在 controlled/scoring_log.jsonl)")
     return 0
 
 

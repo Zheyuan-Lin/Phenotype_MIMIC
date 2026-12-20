@@ -379,7 +379,8 @@ def build(discharge, datacard):
         fail(f"{blocked} —— 产物留在 {stage},未发布。"
              "人工复核后才能生成正式可用的数据集;复核人不看标签与预测。")
     promote(stage)
-    print(f"\n已发布到 {root()}")
+    (root() / "sealed").chmod(0o000)      # 封存:预测侧开跑前会核对它读不到
+    print(f"\n已发布到 {root()}(sealed/ 已封存为 000)")
 
 
 def deduplicate(index, sets):
@@ -538,7 +539,11 @@ if __name__ == "__main__":
         if cmd == "build":
             build(sys.argv[2], sys.argv[3])
         elif cmd == "verify":
-            integrity(root())
+            (root() / "sealed").chmod(0o500)
+            try:
+                integrity(root())
+            finally:
+                (root() / "sealed").chmod(0o000)
         else:
             sys.exit(__doc__)
     except DataError as e:

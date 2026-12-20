@@ -16,6 +16,9 @@
 # *_CONTEXT 填 /props 里 default_generation_settings.n_ctx(每个槽位的上下文),
 # 不是 n_ctx_train。t0.py 会核对两者一致。
 
+# 集群默认 umask 是 0002(新文件组可读写)。本项目产物含病历原文与金标,一律仅本人可读。
+umask 077
+
 export E01_DATA_ROOT="$HOME/mimic-controlled/e01"
 export E01_DATASET_VERSION="E01-v1"
 

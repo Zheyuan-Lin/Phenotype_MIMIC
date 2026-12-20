@@ -90,13 +90,16 @@ def test_d3_reference_missing_vs_deleted(tmp_path):
     ref = data.reference(base, keys)
     assert ref[key] is None and sum(v is not None for v in ref.values()) == len(keys) - 1
 
-    path = base / "sealed" / "reference.csv"
-    rows = [r for r in csv.DictReader(open(path))
-            if (r["doc_key"], r["phenotype"]) != key]
-    with open(path, "w", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=["doc_key", "phenotype", "reference", "valid"])
-        w.writeheader()
-        w.writerows(rows)
+    with data.unsealed(base) as sealed:
+        path = sealed / "reference.csv"
+        rows = [r for r in csv.DictReader(open(path))
+                if (r["doc_key"], r["phenotype"]) != key]
+        path.chmod(0o600)
+        with open(path, "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=["doc_key", "phenotype", "reference", "valid"])
+            w.writeheader()
+            w.writerows(rows)
+        (sealed).chmod(0o700)
     with pytest.raises(DataError, match="缺行"):
         data.reference(base, keys)
 
@@ -106,3 +109,25 @@ def test_note_hash_mismatch_blocks(tmp_path):
     (base / "raw" / "notes" / "d1.txt").write_text("edited")
     with pytest.raises(DataError, match="哈希"):
         data.read_note(base, "d1", data.note_hashes(base, ["d1"])["d1"])
+
+
+def test_prediction_side_refuses_a_readable_reference(tmp_path):
+    import os
+    base = write_root(tmp_path, DOCS)
+    with pytest.raises(DataError, match="可读"):
+        data.check_sealed(base)
+    data.seal(base)
+    assert data.check_sealed(base)
+    assert not os.access(base / "sealed", os.R_OK)
+
+
+def test_scorer_unseals_briefly_and_reseals_even_on_error(tmp_path):
+    import os
+    base = write_root(tmp_path, DOCS)
+    data.seal(base)
+    keys = [(t["doc_key"], t["phenotype"]) for t in _tasks(base)]
+    assert len(data.reference(base, keys)) == len(keys)
+    assert not os.access(base / "sealed", os.R_OK)
+    with pytest.raises(DataError):
+        data.reference(base, keys + [("zz", "sle")])
+    assert not os.access(base / "sealed", os.R_OK)

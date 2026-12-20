@@ -105,6 +105,7 @@ def main():
 
     config = RunConfig.load(json.loads(pathlib.Path(args.config).read_text()))
     base = data.root()
+    data.check_sealed(base)
     library = load_library(base / config.cards if not pathlib.Path(config.cards).is_absolute()
                            else config.cards)
     criteria = None

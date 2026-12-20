@@ -9,6 +9,8 @@
     sealed/reference.csv      doc_key, phenotype, reference, valid
 
 预测侧只拿 `tasks()` 与 `read_note()`。`reference()` 与患者映射只给评分器。
+`sealed/` 平时是 000:预测侧开跑前 `check_sealed()` 确认读不到,评分器经
+`unsealed()` 读完立即封回。
 """
 
 import contextlib
@@ -47,6 +49,40 @@ def private_files():
         yield
     finally:
         os.umask(old)
+
+
+#: 参考所在的子目录。平时权限为 000;只有评分器在 `unsealed()` 里短暂打开。
+SEALED = "sealed"
+
+
+def check_sealed(base):
+    """预测侧开跑前调用:参考目录必须读不到(docs 05「通过不同读取权限落实」)。
+
+    同一账户下这是一道机械闸而不是强隔离 —— 所有者总能改回权限 —— 但它让
+    “预测进程在能读到参考的状态下运行”变成一次显式拒绝,而不是靠代码自觉不读。
+    """
+    sealed = pathlib.Path(base) / SEALED
+    if sealed.exists() and os.access(sealed, os.R_OK | os.X_OK):
+        fail(f"{sealed} 当前可读 —— 预测侧不能在参考可读时运行。"
+             f"先 chmod 000 {sealed}(e01_dataset.py build/verify 结束时会自动封存)")
+    return True
+
+
+def seal(base):
+    sealed = pathlib.Path(base) / SEALED
+    if sealed.exists():
+        sealed.chmod(0o000)
+
+
+@contextlib.contextmanager
+def unsealed(base):
+    """评分器专用:短暂打开参考目录,结束后无论成败都封回 000。"""
+    sealed = pathlib.Path(base) / SEALED
+    sealed.chmod(0o500)
+    try:
+        yield sealed
+    finally:
+        sealed.chmod(0o000)
 
 
 def root():
@@ -175,7 +211,9 @@ def reference(base, keys):
     """
     wanted = set(keys)
     out = {}
-    for row in _rows(base / "sealed" / "reference.csv"):
+    with unsealed(base) as sealed:
+        rows = _rows(sealed / "reference.csv")
+    for row in rows:
         key = (row["doc_key"], row["phenotype"])
         if key not in wanted:
             continue

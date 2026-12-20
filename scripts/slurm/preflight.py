@@ -70,6 +70,12 @@ def _capabilities(args, config):
     return " ".join(out)
 
 
+@check("参考已封存(预测侧读不到)")
+def _sealed(args, config):
+    data.check_sealed(data.root())
+    return "sealed/ 不可读"
+
+
 @check("受控区语料完整")
 def _corpus(args, config):
     base = data.root()
