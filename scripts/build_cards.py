@@ -97,7 +97,7 @@ def convert(path, *, revision, args):
             no_mention=args.no_mention,
             # 政策的来源写进 source,所以"这是默认值还是复核结论"在卡上看得见。
             source=f"MIPA_Definition_Cards_EN.md · {card['_number']} "
-                   f"{card['_title']} · no_mention={args.no_mention}(稿件默认,未经复核)",
+                   f"{card['_title']} · no_mention={args.no_mention}(v3 二元:未提及判 0)",
             revision=revision))
     return out
 
@@ -106,7 +106,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("source", help="MIPA_Definition_Cards_EN.md")
     ap.add_argument("target", help="写出的卡文件(JSON)")
-    ap.add_argument("--revision", default="EN-draft-2026-12-19",
+    ap.add_argument("--revision", default="EN-draft-2026-12-20",
                     help="卡版本号,进 run_manifest")
     ap.add_argument("--no-mention", default="NEG", choices=("NEG",), dest="no_mention",
                     help="未提及政策。v3 只有二元标签,未提及判 0")
@@ -133,7 +133,7 @@ def main():
         json.dumps(blob, ensure_ascii=False, indent=1, sort_keys=True) + "\n",
         encoding="utf-8")
     print(f"写出 {len(cards)} 张卡 → {args.target}")
-    print(f"no_mention={args.no_mention}(稿件默认,未经复核);"
+    print(f"no_mention={args.no_mention}(v3 二元:未提及判 0);"
           f"definitions_sha256={blob['definitions_sha256'][:16]}")
     return 0
 
