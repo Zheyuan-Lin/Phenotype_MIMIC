@@ -47,10 +47,12 @@ def system(role, prompt_block=""):
 
 
 def payload(task, **extra):
-    body = {"definition": {k: task.card[k] for k in
+    # 正文在前、定义在后:同一份小结的 16 个表型共享“系统提示 + 正文”这一前缀,
+    # llama.cpp 的槽位前缀缓存可以复用它,不必每次重算全文。
+    body = {"note": [{"line": u["id"], "text": u["text"]} for u in task.units],
+            "definition": {k: task.card[k] for k in
                            ("phenotype", "definition_text", "inclusion",
-                            "exclusion", "time_window")},
-            "note": [{"line": u["id"], "text": u["text"]} for u in task.units]}
+                            "exclusion", "time_window")}}
     body.update(extra)
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"))
 

@@ -8,7 +8,7 @@ import dataclasses
 import json
 
 from .client import ContextExceeded
-from .core import ConfigBlocked, DataError
+from .core import DataError
 from .skills import text as _text
 from .skills import tools as _tools
 
@@ -105,11 +105,12 @@ class Context:
             reply = await client.send(messages, max_tokens=self._max_tokens,
                                       decoding=self._decoding)
         except ContextExceeded as err:
+            # 放不下的小结记本任务 FAIL(CONTEXT),不阻断整轮:Build 实测约 0.5–1% 的
+            # 小结超过 12,544 上下文,阻断会让整轮无法运行。首轮超限单独标记,报告时
+            # 按“全文不可达”单列,不与模型答错混在一起。
             self._emit(kind="not_sent", role=role, step=step, error="CONTEXT",
-                       detail=str(err))
+                       first_turn=first, detail=str(err))
             self.budget.used["model_requests"] -= 1      # 确实没有发出
-            if first:
-                raise ConfigBlocked(f"首轮输入放不下:{err}") from err
             raise
         self.budget.after_reply(reply)
         self._emit(kind="reply", role=role, step=step, text=reply.text,

@@ -215,3 +215,23 @@ def test_run_outputs_are_owner_only(tmp_path, library):
     assert stat.S_IMODE(out.stat().st_mode) == 0o700
     for name in ("events.jsonl", "results.jsonl", "run.json", "tasks.csv", "predictions.csv"):
         assert stat.S_IMODE((out / name).stat().st_mode) == 0o600, name
+
+
+def test_a_note_that_does_not_fit_fails_only_its_own_tasks(tmp_path, library):
+    """超长小结记 FAIL(CONTEXT),其余任务照常完成,整轮不中止。"""
+    base, tasks = prepare(tmp_path)
+
+    async def count(endpoint, body):
+        return 10**6 if "MARK-d2" in json.dumps(body) else 100
+
+    cfg = config()
+    c = client(FakeEndpoint(), count=count)
+    counts = asyncio.run(runner.run(
+        cfg, tasks, load_note=lambda d, h: data.read_note(base, d, h), library=library,
+        clients={"main": c}, strategy=strategies.build(cfg), out_dir=tmp_path / "r"))
+    assert counts == {"0": 32, "FAIL": 16}
+    rows = runner.read_jsonl(tmp_path / "r" / "results.jsonl")
+    assert {r["reason"] for r in rows if r["final_state"] == "FAIL"} == {"CONTEXT"}
+    assert {r["doc_key"] for r in rows if r["final_state"] == "FAIL"} == {"d2"}
+    events = runner.read_jsonl(tmp_path / "r" / "events.jsonl")
+    assert sum(e["kind"] == "not_sent" and e["first_turn"] for e in events) == 16

@@ -1,0 +1,19 @@
+{
+ "run_id": "Z-gemma31-build",
+ "split": "build",
+ "strategy": "zeroshot",
+ "models": {
+  "main": "gemma31"
+ },
+ "change": "Z baseline: one request, no tools",
+ "decoding": {
+  "temperature": 0.0,
+  "max_tokens": 1024
+ },
+ "budget": {
+  "model_requests": 1,
+  "tool_steps": 0
+ },
+ "concurrency": 4,
+ "seed": 20261219
+}

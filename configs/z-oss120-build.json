@@ -2,10 +2,18 @@
  "run_id": "Z-oss120-build",
  "split": "build",
  "strategy": "zeroshot",
- "models": {"main": "oss120"},
+ "models": {
+  "main": "oss120"
+ },
  "change": "Z baseline: one request, no tools",
- "decoding": {"temperature": 0.0, "max_tokens": 1024},
- "budget": {"model_requests": 1, "tool_steps": 0},
- "concurrency": 8,
+ "decoding": {
+  "temperature": 0.0,
+  "max_tokens": 1024
+ },
+ "budget": {
+  "model_requests": 1,
+  "tool_steps": 0
+ },
+ "concurrency": 4,
  "seed": 20261219
 }

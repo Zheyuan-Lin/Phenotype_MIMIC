@@ -113,3 +113,11 @@ def config(**over):
 
 def user_payload(body):
     return json.loads(body["messages"][1]["content"])
+
+
+@pytest.fixture(autouse=True)
+def _reopen_sealed(tmp_path):
+    """评分器会把 sealed/ 封回 000;测试结束后放开,好让 pytest 清理临时目录。"""
+    yield
+    for path in tmp_path.rglob("sealed"):
+        path.chmod(0o700)

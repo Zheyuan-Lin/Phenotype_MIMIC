@@ -69,19 +69,31 @@ def make_clients(config, *, dry_run, context):
     return clients
 
 
-async def measure(tasks, base, library, client, config):
-    """E02a:预排每个首轮输入并计数。超限的任务数必须为 0 才能开跑。"""
-    sizes, over = [], 0
+async def measure(tasks, base, library, client, config, *, width=16):
+    """E02a:预排每个首轮输入并按端点 tokenizer 计数,不发预测请求。超限数必须为 0。
+
+    只调 /apply-template 与 /tokenize;并发 `width` 路,每 500 个任务打印一次进度。
+    """
     max_tokens = config.decoding.get("max_tokens", 256)
-    for row in tasks:
+    role = "zeroshot" if config.strategy == "zeroshot" else "agent"
+    notes, sizes, over = {}, [], 0
+    sem = asyncio.Semaphore(width)
+
+    async def one(row):
+        if row["doc_key"] not in notes:
+            notes[row["doc_key"]] = data.read_note(base, row["doc_key"], row["note_sha256"])
         task = TaskInput(row["doc_key"], row["phenotype"], library.read(row["phenotype"]),
-                         data.read_note(base, row["doc_key"], row["note_sha256"]))
-        role = "zeroshot" if config.strategy == "zeroshot" else "agent"
+                         notes[row["doc_key"]])
         body = {"model": client.endpoint.model,
                 **render(client.endpoint.api, prompts.single(role, task, config.prompt_block))}
-        n = await client._count(client.endpoint, body)
-        sizes.append(n)
-        over += n + max_tokens > client.endpoint.context_tokens
+        async with sem:
+            return await client._count(client.endpoint, body)
+
+    for start in range(0, len(tasks), 500):
+        batch = await asyncio.gather(*(one(r) for r in tasks[start:start + 500]))
+        sizes += batch
+        over += sum(n + max_tokens > client.endpoint.context_tokens for n in batch)
+        print(f"  已计数 {len(sizes)}/{len(tasks)},超限 {over}", flush=True)
     sizes.sort()
     return {"tasks": len(sizes), "median": statistics.median(sizes),
             "p95": sizes[int(0.95 * (len(sizes) - 1))], "max": sizes[-1],

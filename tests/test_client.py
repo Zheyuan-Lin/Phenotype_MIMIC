@@ -37,8 +37,10 @@ def test_i1_context_boundary():
 
     outcome, _, _ = run_task(zeroshot, FakeEndpoint(), context=exact)
     assert outcome.label == 0
-    with pytest.raises(ConfigBlocked, match="首轮"):
-        run_task(zeroshot, FakeEndpoint(), context=exact - 1)
+    fake = FakeEndpoint()
+    with pytest.raises(ContextExceeded):
+        run_task(zeroshot, fake, context=exact - 1)
+    assert fake.bodies == []                      # 放不下就不发
 
 
 def test_i1_truncated_reply_is_not_a_negative():

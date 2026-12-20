@@ -30,7 +30,7 @@ TRUNCATED_FINISH = ("length", "max_tokens")
 
 
 class ContextExceeded(DataError):
-    """渲染后的输入加输出预留超过上下文。首轮即超限时升级为 ConfigBlocked。"""
+    """渲染后的输入加输出预留超过上下文。该任务记 FAIL(CONTEXT),请求不发出。"""
 
 
 @dataclasses.dataclass(frozen=True)
