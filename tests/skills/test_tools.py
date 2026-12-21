@@ -118,3 +118,10 @@ def test_s10_rejects_old_statuses_and_missing_lines():
     with pytest.raises(DataError, match="do not exist"):
         run("verify_criteria", {"claims": [{"criterion_id": "hfref.I", "status": "met",
                                             "lines": ["L9999"]}]}, criteria=HFREF)
+
+
+def test_search_terms_are_limited_in_number_and_length():
+    with pytest.raises(DataError, match="at most 12"):
+        run("search_note", {"queries": ["a"] * 13})
+    with pytest.raises(DataError, match="60 characters"):
+        run("search_note", {"queries": ["x" * 61]})

@@ -5,6 +5,8 @@ a label, and an empty result means not found, not absent.
 """
 
 import dataclasses
+import hashlib
+import json
 
 from ..core import fail
 from . import criteria as _criteria
@@ -14,6 +16,7 @@ from . import text as _text
 
 MAX_LINES = 40
 MAX_CONCEPTS = 12
+MAX_TERM_CHARS = 60
 
 
 @dataclasses.dataclass(frozen=True)
@@ -44,7 +47,15 @@ def _list_arg(args, name, *, limit=None):
         fail(f"{name} must be a non-empty array")
     if limit and len(value) > limit:
         fail(f"{name} takes at most {limit} items")
+    if any(isinstance(v, str) and len(v) > MAX_TERM_CHARS for v in value):
+        fail(f"each {name} term is at most {MAX_TERM_CHARS} characters")
     return value
+
+
+def digest(names):
+    """Digest of the tool specs the model sees, recorded in run.json."""
+    blob = json.dumps([TOOLS[n].spec() for n in names], sort_keys=True)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
 def search_note(task, args):
@@ -137,17 +148,23 @@ def verify_criteria(task, args):
 
 
 TOOLS = {t.name: t for t in (
-    Tool("search_note", {"queries": "array of literal terms (case-insensitive)"},
-         "Find lines containing literal terms.",
+    Tool("search_note",
+         {"queries": f"array of 1-{MAX_CONCEPTS} literal terms, each at most "
+                     f"{MAX_TERM_CHARS} characters (case-insensitive)"},
+         f"Find lines containing exact words you already know. Returns at most "
+         f"{MAX_LINES} lines.",
          corrects="key sentences missed in a long note",
          risks="a hit is not a positive; a miss read as negative",
          run=search_note),
     Tool("read_context", {"anchor": "line id", "radius": "lines on each side, 0-10"},
-         "Re-read the lines around one line.",
+         "Re-read the lines around one line to check negation, who it is about, or timing.",
          corrects="negation or subject misread out of context", risks="none", run=read_context),
-    Tool("discover_evidence", {"concepts": "array of surface forms to look for, at most 12"},
-         "S8: search spelling variants of your terms across the note, grouped by "
-         "section, with numbers and units on each line.",
+    Tool("discover_evidence",
+         {"concepts": f"array of 1-{MAX_CONCEPTS} terms, each at most {MAX_TERM_CHARS} "
+                      "characters"},
+         "S8: use when the target may be written as an abbreviation, a spelling variant "
+         "or in another section (e.g. 'C. diff' / 'c-diff', 'CHF'). Searches variants of "
+         "your terms, groups hits by section, and lists numbers with units on each line.",
          corrects="clues missed under synonyms, abbreviations or other sections",
          risks="ambiguous abbreviations cause false hits; a miss read as an exclusion",
          run=discover_evidence),
@@ -156,14 +173,17 @@ TOOLS = {t.name: t for t in (
                    "subject: patient|family|unknown; temporality: historical|admission|"
                    "during_stay|unknown; assertion: confirmed|negated|suspected|"
                    "conditional|unknown; status: active|resolved|recurrent|unknown"},
-         "S9: bind each event to its line with subject, time, negation and status.",
+         "S9: use when a mention may be past history, about a family member, negated, "
+         "suspected or resolved. List the events you found with these attributes; the "
+         "tool checks each line id and returns them side by side, conflicts kept.",
          corrects="confusing history with this stay, patient with family, negated with suspected",
          risks="attributes the model filled wrongly get treated as verified", run=analyze_events),
     Tool("verify_criteria",
          {"claims": "array of {criterion_id, status: met|not_met|unresolved, lines}; "
                     "omit to read the criteria"},
-         "S10: check your evidence against this definition's positive rule, "
-         "insufficient-alone limits and time window.",
+         "S10: use before submitting when the definition has several parts (and/or, a "
+         "time window, an 'insufficient alone' limit). Call with no claims to read the "
+         "criteria, then mark each met / not_met / unresolved with line ids.",
          corrects="an insufficient clue taken as proof; out-of-window evidence; "
                   "half of a composite rule",
          risks="the model claims a composite rule met when only part holds", run=verify_criteria),

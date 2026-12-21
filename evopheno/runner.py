@@ -19,6 +19,7 @@ import os
 import socket
 
 from . import data, prompts
+from .skills import tools as skill_tools
 from .core import FINAL_STATES, fail
 from .client import ContextExceeded
 from .task import Budget, BudgetExhausted, Context, TaskInput
@@ -68,6 +69,7 @@ def manifest(config, tasks, library, clients, criteria=None, opinions=None):
             "tasks_sha256": data.sha256(json.dumps(tasks, sort_keys=True)),
             "k": len(tasks),
             "cards": library.digest(), "prompts": prompts.digest(),
+            "tools": skill_tools.digest(config.skills),
             "criteria": criteria["digest"] if criteria else None,
             "opinions": opinions,
             "endpoints": {role: c.endpoint.fingerprint() for role, c in clients.items()}}

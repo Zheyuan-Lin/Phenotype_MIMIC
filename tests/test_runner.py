@@ -303,3 +303,17 @@ def test_fail_reasons_are_counted(tmp_path, library):
     base, tasks = prepare(tmp_path)
     go(base, tasks, library, FakeEndpoint(lambda body: "not a label"), tmp_path / "r")
     assert scoring.fail_reasons(tmp_path / "r") == {"PARSE": len(tasks)}
+
+
+def test_changed_tool_descriptions_refuse_a_resume(tmp_path, library, monkeypatch):
+    import dataclasses
+    from evopheno.skills import tools
+    base, tasks = prepare(tmp_path)
+    cfg = config(strategy="agent", skills=["search_note"],
+                 budget={"model_requests": 2, "tool_steps": 1})
+    submit = FakeEndpoint(lambda body: '{"action": "submit", "args": {"label": 0}}')
+    go(base, tasks[:4], library, submit, tmp_path / "r", cfg)
+    changed = dataclasses.replace(tools.TOOLS["search_note"], purpose="different text")
+    monkeypatch.setitem(tools.TOOLS, "search_note", changed)
+    with pytest.raises(DataError, match="run.json"):
+        go(base, tasks[:4], library, submit, tmp_path / "r", cfg)
