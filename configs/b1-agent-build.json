@@ -1,5 +1,5 @@
 {
- "run_id": "B1-gemma31-build",
+ "run_id": "B1-gemma31-build-c2",
  "split": "build",
  "strategy": "agent",
  "models": {
@@ -17,7 +17,7 @@
  },
  "concurrency": 4,
  "seed": 20261219,
- "parent_id": "B0-gemma31-build",
+ "parent_id": "B0-gemma31-build-c2",
  "change": "open S8 discover_evidence, S9 analyze_events, S10 verify_criteria (checklist)",
  "skills": [
   "search_note",
@@ -26,5 +26,6 @@
   "analyze_events",
   "verify_criteria"
  ],
- "criteria": "controlled/criteria.json"
+ "criteria": "controlled/criteria_2026-12-20.json",
+ "cards": "controlled/frozen_cards_2026-12-20.json"
 }

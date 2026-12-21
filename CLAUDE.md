@@ -17,9 +17,9 @@ See README.md for the layout; design documents are in the local `docs/` (not com
 | Group | Design | Status |
 |---|---|---|
 | Z | zero-shot, four models | run on the old cards (below); must be rerun on the new cards |
-| B0 | Gemma-4 agent + search_note, read_context | config ready, not run |
-| B1 | B0 + S8, S9, S10 | config ready; criteria not yet generated on the cluster |
-| B2 | B1 predictions + another model's Z predictions; Gemma arbitrates disagreements (anonymous labels) | code ready; reviewer model chosen by rule after B1 |
+| B0 | Gemma-4 agent + search_note, read_context | `b0-agent-build.json`, not run |
+| B1 | B0 + S8, S9, S10 | `b1-agent-build.json`; criteria not yet generated on the cluster |
+| B2 | B1 predictions + another model's Z predictions; Gemma arbitrates disagreements (anonymous labels) | `b2-arbitrate-build.json`; reviewer med27 is provisional until the rule is applied after B1 |
 | C0 / C1 / Oracle | majority votes and upper bound, no new calls | `analyze.py` ready |
 
 B0 and B1 differ only in the skills they open (same model, prompt, tasks, and budget of 8 requests / 7 tool steps / 8,192 output tokens). B2's reviewer is the Z model with the highest P(right | B1 wrong) − P(wrong | B1 right) on Build. Votes: FAIL abstains; a label needs a strict majority of all voters, otherwise FAIL. Pilot gate: if under 10% of pilot tasks use any tool, find out why before the full runs. Deferred: single-skill ablations, budget sweeps, multiple critics, debate.
@@ -34,6 +34,19 @@ B0 and B1 differ only in the skills they open (same model, prompt, tasks, and bu
 | Llama-3.3-70B | not run | — | — | — | endpoint 502 |
 
 **These used the old cards.** After the 2026-12-20 card revision, Z must be rerun on the new cards under new run_ids; B0/B1/B2 and the vote controls must use the same cards, and `analyze.py` refuses to combine runs on different cards.
+
+## Model roles
+
+| Role | Model | Why |
+|---|---|---|
+| B0 / B1 primary agent | gemma31 | only 32k context fits the full note resent every turn; 0 FAIL in Z |
+| B2 arbiter | gemma31 | one request per disagreement; it judges its own B1 answer, so anonymised, shuffled labels only reduce, not remove, self-preference |
+| B2 reviewer (cached Z) | med27, provisional | speed is irrelevant for cached predictions; FAIL counts (no fallback): med27 ~2.3%, oss120 6%+; confirm by the selection rule |
+| C0 / C1 voters | gemma31, med27, oss120 (+ llama70 if it returns) | no new calls; FAIL abstains |
+| oss120 | zero-shot only | the ~100 s gateway cut-off gets worse over multiple turns |
+| llama70 | none until the endpoint returns | then Z, as a fourth voter or reviewer candidate |
+
+All configs use cards `controlled/frozen_cards_2026-12-20.json` and run_ids ending `-c2`; B1 uses `controlled/criteria_2026-12-20.json`; B2 reads its opinions from `../runs/<run_id>` (relative to `evopheno-v3/`).
 
 ## Findings from the runs
 
@@ -56,7 +69,7 @@ B0 and B1 differ only in the skills they open (same model, prompt, tasks, and bu
 ## Next steps
 
 1. Archive GPT-OSS's old-card Z run when it finishes; do not use it in comparisons.
-2. On the cluster, write the new cards to a new file (`controlled/frozen_cards_2026-12-20.json`, not over the file in use), point the configs at it, generate criteria-v2, run preflight.
+2. On the cluster, build the new cards into `controlled/frozen_cards_2026-12-20.json` (not over the file in use) and criteria-v2 into `controlled/criteria_2026-12-20.json`; run preflight.
 3. Rerun Z on the new cards (Gemma first, as B0's parent; then MedGemma and GPT-OSS with a decision on finding 1).
 4. 3-patient pilots of B0 and B1 → check tool use → full Build runs.
 5. `analyze.py complement / vote / skills` → choose B2's reviewer by the rule → B2 → promising configs on Val.

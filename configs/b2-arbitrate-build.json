@@ -1,0 +1,25 @@
+{
+ "run_id": "B2-gemma31-build-c2",
+ "split": "build",
+ "strategy": "arbitrate",
+ "models": {
+  "main": "gemma31"
+ },
+ "opinions": {
+  "primary": "../runs/B1-gemma31-build-c2",
+  "reviewer": "../runs/Z-med27-build-c2"
+ },
+ "parent_id": "B1-gemma31-build-c2",
+ "change": "cached-opinion review: B1 vs a Z reviewer, gemma31 arbitrates disagreements with anonymous labels. Reviewer med27 is PROVISIONAL: confirm it is the Z model with the highest P(right | B1 wrong) - P(wrong | B1 right) on Build before running",
+ "decoding": {
+  "temperature": 0.0,
+  "max_tokens": 1024
+ },
+ "budget": {
+  "model_requests": 1,
+  "tool_steps": 0
+ },
+ "concurrency": 4,
+ "seed": 20261219,
+ "cards": "controlled/frozen_cards_2026-12-20.json"
+}

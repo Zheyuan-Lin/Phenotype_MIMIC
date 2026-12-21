@@ -26,7 +26,7 @@ scripts/
   score.py                score one run, or --candidate against its parent; --feedback per example (not Test)
   analyze.py              offline analysis: complement / vote / skills; no model requests
   slurm/                  env.example.sh, preflight.py, t0.py (endpoint check), run_configs.sh
-configs/                  z-<model>-build (zero-shot), b0-agent-build, b1-agent-build
+configs/                  z-<model>-build (zero-shot), b0-agent-build, b1-agent-build, b2-arbitrate-build
 tests/                    offline tests named by acceptance id (D data, I client, AG strategies, R runner, M scoring)
 docs/                     design documents, local only (not committed)
 MIPA-datacard/            the public dataset card, local only

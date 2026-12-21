@@ -1,5 +1,5 @@
 {
- "run_id": "B0-gemma31-build",
+ "run_id": "B0-gemma31-build-c2",
  "split": "build",
  "strategy": "agent",
  "models": {
@@ -17,10 +17,11 @@
  },
  "concurrency": 4,
  "seed": 20261219,
- "parent_id": "Z-gemma31-build",
+ "parent_id": "Z-gemma31-build-c2",
  "change": "agent loop with search_note and read_context; may submit directly",
  "skills": [
   "search_note",
   "read_context"
- ]
+ ],
+ "cards": "controlled/frozen_cards_2026-12-20.json"
 }
