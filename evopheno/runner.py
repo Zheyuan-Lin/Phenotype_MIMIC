@@ -16,6 +16,7 @@ import asyncio
 import csv
 import json
 import os
+import socket
 
 from . import data, prompts
 from .core import FINAL_STATES, fail
@@ -90,20 +91,39 @@ def state(out_dir, tasks):
 
 
 class Lock:
+    """One writer per run directory. The lock records host and pid, so a lock left by a
+    killed process on this host is taken over instead of blocking the resume."""
+
     def __init__(self, out_dir):
         self.path = out_dir / ".lock"
 
     def __enter__(self):
+        me = f"{socket.gethostname()} {os.getpid()}"
         try:
             fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            fail(f"{self.path} exists; a run directory allows one writer")
-        os.write(fd, str(os.getpid()).encode())
+            host, _, pid = self.path.read_text().partition(" ")
+            if host != socket.gethostname() or _alive(pid):
+                fail(f"{self.path} is held by {host} pid {pid}; a run directory allows "
+                     "one writer (delete the lock only if that process is gone)")
+            self.path.write_text(me)
+            return self
+        os.write(fd, me.encode())
         os.close(fd)
         return self
 
     def __exit__(self, *_):
         self.path.unlink(missing_ok=True)
+
+
+def _alive(pid):
+    try:
+        os.kill(int(pid), 0)
+    except (ValueError, ProcessLookupError):
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 async def run(config, tasks, *, load_note, library, clients, strategy, out_dir,

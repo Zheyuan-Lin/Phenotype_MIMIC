@@ -7,7 +7,7 @@ both are billed and logged here. A Context is discarded when its task ends.
 import dataclasses
 import json
 
-from .client import ContextExceeded
+from .client import ContextExceeded, CountFailed, Reply
 from .core import DataError
 from .skills import text as _text
 from .skills import tools as _tools
@@ -96,22 +96,26 @@ class Context:
                    "seq": self._seq, **event})
 
     async def call(self, role, messages, *, step):
-        """Log `sent` before sending, so an interrupted run can tell unsent from unanswered."""
+        """Count first, then log `sent`, then send: `sent` always means the model got it."""
         client = self.clients[role]
         self.budget.before_request()
         first = self.budget.used["model_requests"] == 1
-        self._emit(kind="sent", role=role, step=step, model=client.endpoint.model,
-                   messages=messages)
         try:
-            reply = await client.send(messages, max_tokens=self._max_tokens,
-                                      decoding=self._decoding)
-        except ContextExceeded as err:
-            # A note that does not fit fails its own task only; first_turn marks the
-            # cases where the note could never be read at all.
-            self._emit(kind="not_sent", role=role, step=step, error="CONTEXT",
+            body, counted = await client.prepare(messages, max_tokens=self._max_tokens,
+                                                 decoding=self._decoding)
+        except (ContextExceeded, CountFailed) as err:
+            # Nothing was sent. A note that does not fit fails its own task only;
+            # first_turn marks the cases where the note could never be read at all.
+            error = "CONTEXT" if isinstance(err, ContextExceeded) else "COUNT_FAILED"
+            self._emit(kind="not_sent", role=role, step=step, error=error,
                        first_turn=first, detail=str(err))
             self.budget.used["model_requests"] -= 1
-            raise
+            if error == "CONTEXT":
+                raise
+            return Reply(error=error)
+        self._emit(kind="sent", role=role, step=step, model=client.endpoint.model,
+                   messages=messages)
+        reply = await client.post(body, counted)
         self.budget.after_reply(reply)
         self._emit(kind="reply", role=role, step=step, text=reply.text,
                    finish=reply.finish, served_model=reply.model,

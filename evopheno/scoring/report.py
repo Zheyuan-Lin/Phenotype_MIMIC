@@ -56,7 +56,18 @@ def cost(run_dir):
             "requests_by_role": by_role,
             "task_latency_ms_median": statistics.median(per_task.values()) if per_task else None,
             "task_latency_ms_p95": _pct(per_task.values(), 0.95),
+            "not_sent_first_turn": sum(e["kind"] == "not_sent" and bool(e.get("first_turn"))
+                                       for e in events),
+            "not_sent_later_turn": sum(e["kind"] == "not_sent" and not e.get("first_turn")
+                                       for e in events),
             "comparable": missing == 0 and sent == len(replies)}
+
+
+def fail_reasons(run_dir):
+    """FAIL count by reason (CONTEXT, SERVER_ERROR, INTERRUPTED, ...), so infrastructure
+    failures are reported apart from model failures."""
+    return dict(collections.Counter(r["reason"] for r in _stream(
+        pathlib.Path(run_dir) / "results.jsonl") if r["final_state"] == "FAIL"))
 
 
 # The three skills B1 opens on top of B0.

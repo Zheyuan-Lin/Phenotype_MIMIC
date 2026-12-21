@@ -50,6 +50,7 @@ def main():
     if args.candidate is None:
         rows = scoring.join(keys, preds, reference, patient_of)
         result = {"run": meta["config"]["run_id"], **scoring.score(rows),
+                  "fail_reasons": scoring.fail_reasons(args.run),
                   "cost": scoring.cost(args.run)}
     else:
         cmeta, ctasks = load_run(args.candidate)

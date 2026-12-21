@@ -26,6 +26,10 @@ class ContextExceeded(DataError):
     """Rendered input plus the output reserve exceeds the context; nothing is sent."""
 
 
+class CountFailed(DataError):
+    """The token count could not be obtained (server error, timeout, bad reply); nothing is sent."""
+
+
 @dataclasses.dataclass(frozen=True)
 class Endpoint:
     alias: str
@@ -91,7 +95,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+# An empty ProxyHandler disables http_proxy / https_proxy: a proxy would carry the note
+# to a host the allowlist never checked.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
 
 def _post(url, body, timeout):
@@ -121,7 +127,8 @@ class Client:
         self.in_flight = 0
         self.peak_in_flight = 0
 
-    async def send(self, messages, *, max_tokens, decoding=None):
+    async def prepare(self, messages, *, max_tokens, decoding=None):
+        """Build the body and count it; raises ContextExceeded or CountFailed before any send."""
         endpoint = self.endpoint
         body = {"model": endpoint.model, "messages": messages,
                 **(decoding or {}), "max_tokens": max_tokens}
@@ -129,7 +136,15 @@ class Client:
         if counted + max_tokens > endpoint.context_tokens:
             raise ContextExceeded(f"input {counted} + output reserve {max_tokens} > "
                                   f"context {endpoint.context_tokens}")
+        return body, counted
 
+    async def send(self, messages, *, max_tokens, decoding=None):
+        body, counted = await self.prepare(messages, max_tokens=max_tokens, decoding=decoding)
+        return await self.post(body, counted)
+
+    async def post(self, body, counted):
+        """Send a prepared body exactly once."""
+        endpoint = self.endpoint
         error = None
         async with self._sem:
             self.in_flight += 1
@@ -140,13 +155,16 @@ class Client:
             except urllib.error.HTTPError as err:
                 if 300 <= err.code < 400:
                     raise ConfigBlocked(f"service returned redirect {err.code}") from err
-                if 400 <= err.code < 500 and err.code not in (408, 429):
+                if err.code in (401, 403, 404):
                     raise ConfigBlocked(f"service returned {err.code}: route or model "
                                         "name is wrong") from err
-                # 5xx includes the gateway cutting a request off after ~100 s
-                raw, error = None, "SERVER_ERROR" if err.code >= 500 else "TIMEOUT"
+                # 400 rejects this request only; 5xx includes the ~100 s gateway cut-off
+                raw, error = None, ("BAD_REQUEST" if err.code == 400 else
+                                    "SERVER_ERROR" if err.code >= 500 else "TIMEOUT")
             except (urllib.error.URLError, TimeoutError, OSError, asyncio.TimeoutError):
                 raw, error = None, "TIMEOUT"
+            except ValueError:                      # a 200 whose body is not JSON
+                raw, error = None, "MALFORMED"
             finally:
                 self.in_flight -= 1
             latency = int((time.monotonic() - started) * 1000)
@@ -186,9 +204,13 @@ async def llamacpp_token_count(endpoint, body):
             _post, root + "/apply-template", {"messages": body["messages"]}, 60)
         out = await asyncio.to_thread(
             _post, root + "/tokenize", {"content": rendered["prompt"], "add_special": True}, 60)
-    except (urllib.error.URLError, OSError, KeyError) as err:
-        raise ConfigBlocked(f"cannot count tokens with the endpoint tokenizer: {err}") from err
-    tokens = out.get("tokens")
+        tokens = out["tokens"]
+    except urllib.error.HTTPError as err:
+        if err.code in (401, 403, 404):
+            raise ConfigBlocked(f"token count endpoint returned {err.code}") from err
+        raise CountFailed(f"token count failed: HTTP {err.code}") from err
+    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as err:
+        raise CountFailed(f"token count failed: {type(err).__name__}") from err
     if not isinstance(tokens, list):
-        raise ConfigBlocked(f"/tokenize returned no tokens: {str(out)[:120]}")
+        raise CountFailed("/tokenize returned no token list")
     return len(tokens)

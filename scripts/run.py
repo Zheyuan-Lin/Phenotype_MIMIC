@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import json
 import pathlib
+import signal
 import statistics
 import sys
 
@@ -70,7 +71,7 @@ async def measure(tasks, base, library, client, config, *, width=16):
             "output_reserve": max_tokens, "over_limit": over}
 
 
-def load_opinions(config, tasks, library):
+def load_opinions(config, tasks, library, runs_root):
     """Arbitrate's two opinions: finished runs on the same split, tasks and cards.
 
     Returns (opinions, fingerprints). Opinions are predictions; no reference is read.
@@ -80,7 +81,8 @@ def load_opinions(config, tasks, library):
             "cards": library.digest()}
     opinions, prints = {}, {}
     for role, path in sorted(config.opinions.items()):
-        run_dir = pathlib.Path(path)
+        # a bare run id is looked up next to this run, so a pilot reads pilot opinions
+        run_dir = pathlib.Path(path) if "/" in path else runs_root / path
         meta = json.loads((run_dir / "run.json").read_text())
         got = {"split": meta["config"]["split"], "tasks_sha256": meta["tasks_sha256"],
                "cards": meta["cards"]}
@@ -109,6 +111,9 @@ def main():
                          "reply as FAIL(INTERRUPTED)")
     args = ap.parse_args()
 
+    # scancel and the SLURM time limit send SIGTERM; treat it like Ctrl-C so writers
+    # close and the lock is released.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     config = RunConfig.load(json.loads(pathlib.Path(args.config).read_text()))
     base = data.root()
     data.check_sealed(base)
@@ -130,7 +135,8 @@ def main():
 
     opinions = prints = None
     if config.strategy == "arbitrate":
-        opinions, prints = load_opinions(config, tasks, library)
+        opinions, prints = load_opinions(config, tasks, library,
+                                          pathlib.Path(args.out).expanduser().resolve().parent)
     counts = asyncio.run(runner.run(
         config, tasks, load_note=lambda d, h: data.read_note(base, d, h),
         library=library, clients=clients, strategy=strategies.build(config, opinions),

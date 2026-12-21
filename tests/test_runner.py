@@ -281,3 +281,25 @@ def test_tool_usage_is_derived_from_the_logs(tmp_path, library):
     assert usage["calls_by_phenotype"] == {"hfref": {"discover_evidence": hfref}}
     assert usage["turns"] == {"1": len(tasks) - hfref, "2": hfref}
     assert scoring.cost(tmp_path / "r")["tool_calls_by_name"] == {"discover_evidence": hfref}
+
+
+def test_a_lock_left_by_a_dead_process_on_this_host_is_taken_over(tmp_path, library):
+    import socket
+    import subprocess
+    base, tasks = prepare(tmp_path)
+    out = tmp_path / "r"
+    out.mkdir()
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    (out / ".lock").write_text(f"{socket.gethostname()} {dead.pid}")
+    counts, _ = go(base, tasks, library, FakeEndpoint(), out)
+    assert sum(counts.values()) == len(tasks) and not (out / ".lock").exists()
+    (out / ".lock").write_text(f"{socket.gethostname()} {os.getpid()}")     # alive
+    with pytest.raises(DataError, match="one writer"):
+        go(base, tasks, library, FakeEndpoint(), out)
+
+
+def test_fail_reasons_are_counted(tmp_path, library):
+    base, tasks = prepare(tmp_path)
+    go(base, tasks, library, FakeEndpoint(lambda body: "not a label"), tmp_path / "r")
+    assert scoring.fail_reasons(tmp_path / "r") == {"PARSE": len(tasks)}

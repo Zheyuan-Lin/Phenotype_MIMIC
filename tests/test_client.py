@@ -118,3 +118,33 @@ def test_context_exceeded_after_first_turn_is_task_local():
                  skills=("search_note",),
                  budget={"model_requests": 5, "tool_steps": 5,
                          "input_tokens": 10**6, "output_tokens": 10**6})
+
+
+def test_environment_proxies_are_never_used(monkeypatch):
+    import urllib.request
+    from evopheno import client as client_module
+    monkeypatch.setenv("http_proxy", "http://proxy.example:3128")
+    assert not [h for h in client_module._OPENER.handlers
+                if isinstance(h, urllib.request.ProxyHandler) and h.proxies]
+
+
+@pytest.mark.parametrize("raised,reason", [
+    (json.JSONDecodeError("not json", "<html>", 0), "MALFORMED"),
+    (urllib.error.HTTPError("http://localhost/svc", 400, "bad", {}, None), "BAD_REQUEST"),
+])
+def test_one_bad_reply_fails_only_its_task(raised, reason):
+    outcome, log, _ = run_task(zeroshot, FakeEndpoint(lambda body: raised))
+    assert outcome.label is None and outcome.reason == reason
+    assert [e["kind"] for e in log] == ["sent", "reply"]
+
+
+def test_count_failure_is_not_logged_as_sent():
+    from evopheno.client import CountFailed
+
+    async def broken(endpoint, body):
+        raise CountFailed("token count failed: HTTP 502")
+    fake = FakeEndpoint()
+    outcome, log, ctx = run_task(zeroshot, fake, count=broken)
+    assert outcome.reason == "COUNT_FAILED" and fake.bodies == []
+    assert [e["kind"] for e in log] == ["not_sent"]          # never "sent"
+    assert ctx.budget.used["model_requests"] == 0
