@@ -1,4 +1,4 @@
-"""技能与定义:原文坐标(text)、定义卡(definitions)、S8–S10 与登记表(tools)。
+"""Skills: note coordinates (text), definition cards, S8-S10 and the registry (tools).
 
-技能是纯函数,只读当前任务的小结和定义卡,从不给标签。
+Skills are pure functions over this note and this card; they never return a label.
 """

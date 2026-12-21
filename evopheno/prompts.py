@@ -1,7 +1,7 @@
-"""提示模板 —— 每次渲染 = 共享块 + 角色块 + 当前任务载荷。
+"""Prompt templates: shared block + role block + task payload.
 
-载荷是一个 JSON 对象,正文永远是数据。载荷只含本份小结和当前定义,不含任何
-键、分区、运行号或参考。模板的摘要写进 run.json,改一个字就是另一份配置。
+The payload carries only this note and this definition: no keys, split, run id or
+reference. The template digest goes into run.json, so any edit is a new configuration.
 """
 
 import hashlib
@@ -25,18 +25,12 @@ Each turn, return exactly one JSON object and nothing else:
   {"action": "submit", "args": {"label": 0 or 1}}   to finish.
 You must submit before the budget runs out."""
 
-REVIEW = """You are an independent reviewer. Read the summary and the definition
-yourself and decide the label from scratch.
-Return a JSON object with exactly one field: {"label": 0} or {"label": 1}.
-Do not include markdown, explanation or any other field."""
-
 ADJUDICATE = """Two independent readers disagreed on this task; their labels are given.
 Read the summary and the definition and decide the final label.
 Return a JSON object with exactly one field: {"label": 0} or {"label": 1}.
 Do not include markdown, explanation or any other field."""
 
-ROLES = {"zeroshot": ZEROSHOT, "agent": AGENT, "review": REVIEW,
-         "adjudicate": ADJUDICATE}
+ROLES = {"zeroshot": ZEROSHOT, "agent": AGENT, "adjudicate": ADJUDICATE}
 
 
 def system(role, prompt_block=""):
@@ -47,8 +41,8 @@ def system(role, prompt_block=""):
 
 
 def payload(task, **extra):
-    # 正文在前、定义在后:同一份小结的 16 个表型共享“系统提示 + 正文”这一前缀,
-    # llama.cpp 的槽位前缀缓存可以复用它,不必每次重算全文。
+    # Note before definition: the 16 phenotypes of one note share the
+    # system + note prefix, which llama.cpp's slot prefix cache reuses.
     body = {"note": [{"line": u["id"], "text": u["text"]} for u in task.units],
             "definition": {k: task.card[k] for k in
                            ("phenotype", "definition_text", "inclusion",

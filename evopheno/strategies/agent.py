@@ -1,7 +1,7 @@
-"""默认 Agent 循环:组织观察 → 选下一动作 → 执行已开放的技能或提交(docs 04)。
+"""Agent loop: each turn the model either calls an open skill or submits.
 
-没有强制调用顺序,首轮提交是合法路径。格式不对的回复只得到一条错误观察并消耗
-一次请求;循环在提交或预算耗尽时结束,耗尽由运行器记为 FAIL(BUDGET)。
+Submitting on the first turn is allowed. A malformed reply gets an error observation
+and costs a request; running out of requests is FAIL(BUDGET).
 """
 
 import json

@@ -1,4 +1,4 @@
-"""M1–M5:评分公式。预期值由手算给出,不调用被测函数产生。"""
+"""M1-M5: scoring formulas, checked against hand-computed values."""
 
 import csv
 import json
@@ -14,7 +14,7 @@ SCOPE = ("alpha", "beta")
 
 
 def hand_rows():
-    """docs 06 的手算例:两个小结 × 两个表型。"""
+    """The hand-worked example: two notes x two phenotypes."""
     ref = {"alpha": (1, 1), "beta": (1, 0)}
     b = {"alpha": ("1", "0"), "beta": ("1", "0")}
     e = {"alpha": ("1", "1"), "beta": ("0", "0")}
@@ -87,7 +87,7 @@ def test_bootstrap_is_seeded_and_counts_unestimable():
     a = scoring.bootstrap(rows, SCOPE, draws=200, seed=7)
     assert a == scoring.bootstrap(rows, SCOPE, draws=200, seed=7)
     assert a["estimable"] + a["unestimable"] == 200
-    # 只有两名患者:抽到同一人两次时 beta 可能无阳性 → 不可估,不补抽
+    # two patients only: a draw of one patient twice may leave beta without positives (undefined, not redrawn)
     assert a["conditional"] == (a["unestimable"] > 0)
 
 
@@ -103,7 +103,7 @@ def test_m5_offline_recompute_from_frozen_files(tmp_path):
     with open(path, "w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["run_id", "split", "doc_key", "phenotype", "final_state", "note_sha256"])
-        for t in reversed(tasks):                      # 行序不影响结果(R3)
+        for t in reversed(tasks):                      # row order does not matter (R3)
             w.writerow(["R", "build", t["doc_key"], t["phenotype"],
                         preds[(t["doc_key"], t["phenotype"])], t["note_sha256"]])
     keys = [(t["doc_key"], t["phenotype"]) for t in tasks]
@@ -115,7 +115,7 @@ def test_m5_offline_recompute_from_frozen_files(tmp_path):
     assert json.dumps(in_memory, sort_keys=True) == json.dumps(from_disk, sort_keys=True)
     assert from_disk["k"] == 48 and from_disk["n"] == 47
     hfref = from_disk["by_phenotype"]["hfref"]
-    assert (hfref["tp"], hfref["fp"]) == (1, 1)                  # d2 的缺参考不计
+    assert (hfref["tp"], hfref["fp"]) == (1, 1)                  # d2 has no reference and is not counted
     assert from_disk["by_phenotype"]["sle"]["fn"] == 1
 
 
@@ -124,14 +124,14 @@ def test_r3_scorer_rejects_gold_column_and_missing_columns(tmp_path):
     path = tmp_path / "p.csv"
     path.write_text("run_id,split,doc_key,phenotype,final_state,note_sha256,gold\n"
                     "R,build,d1,sle,1,h,1\n")
-    with pytest.raises(DataError, match="列"):
+    with pytest.raises(DataError, match="columns"):
         scoring.load_predictions(path, tasks)
     path.write_text("run_id,split,doc_key,phenotype,final_state\nR,build,d1,sle,1\n")
-    with pytest.raises(DataError, match="列"):
+    with pytest.raises(DataError, match="columns"):
         scoring.load_predictions(path, tasks)
     path.write_text("run_id,split,doc_key,phenotype,final_state,note_sha256\n"
                     "R,build,d1,sle,UNKNOWN,h\n")
-    with pytest.raises(DataError, match="终态"):
+    with pytest.raises(DataError, match="final state"):
         scoring.load_predictions(path, tasks)
 
 

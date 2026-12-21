@@ -1,13 +1,11 @@
-"""共用词汇:16 个表型、错误类型、标签解析 —— docs 06「首先确定谁进入分母」。
+"""Shared vocabulary: phenotypes, final states, errors and strict label parsing.
 
-最终状态只有三种:字符串 "0"、"1" 和 "FAIL"。FAIL 是**运行状态**,不是临床判断;
-UNKNOWN 在 v3 中不存在。模型回复只接受一个单字段 JSON 对象 `{"label": 0|1}`。
+A final state is "0", "1" or "FAIL". FAIL is a run state, not a clinical judgement.
 """
 
 import json
 import re
 
-#: 16 个临床表型。`none` 是派生标志,不是第 17 项。
 PHENOTYPES = (
     "alcohol_abuse", "c_diff_complication", "c_diff_past", "dementia",
     "depression", "diabetes_type_1", "diabetes_type_2", "hfpef", "hfref",
@@ -21,12 +19,11 @@ SPLITS = ("build", "val", "test")
 
 
 class DataError(RuntimeError):
-    """输入、配置或产物不满足协议。一律中止,不降级为警告。"""
+    """An input, configuration or artifact violates the protocol. Always fatal."""
 
 
 class ConfigBlocked(DataError):
-    """配置层面的阻断(路由、模型身份、上下文、未批准地址)。停止整个配置,
-    不是一次任务失败。"""
+    """A configuration-level block (route, model identity, host). Stops the whole run."""
 
 
 def fail(msg):
@@ -40,7 +37,7 @@ def _unique_keys(pairs):
     return dict(pairs)
 
 
-#: 整段被一个代码围栏包住。围栏是传输外壳,剥掉是无歧义还原;围栏外有任何内容就不剥。
+# A reply wrapped in exactly one code fence; nothing outside the fence is allowed.
 _FENCE = re.compile(r"\A```[A-Za-z0-9_+-]*[ \t]*\r?\n(.*?)\r?\n?```\Z", re.DOTALL)
 
 
@@ -51,7 +48,7 @@ def unfence(text):
 
 
 def parse_object(text):
-    """整段回复必须恰好是一个 JSON 对象,前后无散文、无重复键。否则返回 None。"""
+    """The whole reply must be one JSON object with no prose and no duplicate keys."""
     body = unfence(text)
     if not (body.startswith("{") and body.endswith("}")):
         return None
@@ -63,10 +60,7 @@ def parse_object(text):
 
 
 def label_of(obj):
-    """`{"label": 0|1}` → 0 或 1;其他任何形状返回 None(验收 I2)。
-
-    值必须是整数:布尔值、1.0、字符串 "1"、额外键、空值一律不接受。
-    """
+    """`{"label": 0|1}` -> 0 or 1. Booleans, floats, strings and extra keys -> None."""
     if not isinstance(obj, dict) or set(obj) != {"label"}:
         return None
     value = obj["label"]

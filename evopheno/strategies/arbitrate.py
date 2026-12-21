@@ -1,8 +1,8 @@
-"""B2 · 缓存意见仲裁 —— 两份已完成运行的预测作为两个独立意见,只在分歧时发一次请求。
+"""B2: two finished runs' predictions are the opinions; disagreement costs one request.
 
-一致:直接采纳,不发请求。分歧:仲裁者读原文、定义和两个匿名标签(顺序按种子与键
-确定性打乱,不含模型名、不含证据),作知情裁决。任一意见是 FAIL 时整项记 FAIL,
-不回退到另一方 —— 与复核失败的登记政策一致。
+Agreement is accepted with no request. On disagreement the arbiter sees the note, the
+definition and the two labels as anonymous readers in a seeded order (no model names,
+no evidence). A FAIL opinion makes the task FAIL; there is no fallback.
 """
 
 import hashlib
@@ -18,7 +18,7 @@ def _swap(seed, task):
 
 
 def arbitrate(opinions, seed):
-    """opinions: {"primary": {键: "0"|"1"|"FAIL"}, "reviewer": {…}}。"""
+    """opinions: {"primary": {key: "0"|"1"|"FAIL"}, "reviewer": {...}}."""
     async def run(task, ctx):
         key = (task.doc_key, task.phenotype)
         primary, reviewer = opinions["primary"][key], opinions["reviewer"][key]

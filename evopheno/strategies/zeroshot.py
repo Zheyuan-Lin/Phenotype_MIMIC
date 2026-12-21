@@ -1,4 +1,4 @@
-"""Z · 直接零样本 —— 一次发送,不调工具,不修复,不重发(验收 I3)。"""
+"""Z: one request, no tools, no repair, no resend."""
 
 from .. import prompts
 from ..core import parse_label

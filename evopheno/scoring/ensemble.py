@@ -1,13 +1,13 @@
-"""离线集成与互补分析 —— 只组合已有预测,不发任何模型请求。
+"""Offline ensembles and complementarity: combine finished predictions, no model requests.
 
-预测取值 "0" / "1" / "FAIL"。FAIL 在投票里是弃权,在对错统计里算错(与 `score()` 一致)。
-`oracle()` 用到参考,只能用于分析上限,不是可部署方案。
+Predictions are "0" / "1" / "FAIL". FAIL abstains in a vote and counts as wrong elsewhere,
+as in `score()`. `oracle()` uses the reference and is an analysis upper bound only.
 """
 
 from ..core import fail
 
-#: 预先登记的投票规则:FAIL 不投票;某一标签必须拿到**全部投票者**的严格多数,
-#: 否则(平票、弃权太多)记 FAIL。
+# Pre-registered: FAIL abstains; a label needs a strict majority of all voters,
+# otherwise (tie, too many abstentions) the result is FAIL.
 VOTE_RULE = "strict majority of all voters; FAIL abstains; otherwise FAIL"
 
 
@@ -16,12 +16,12 @@ def _same_keys(named):
     first = next(iter(keysets.values()))
     for name, keys in keysets.items():
         if keys != first:
-            fail(f"{name} 的任务键与其他组不同,不能组合")
+            fail(f"{name}: task keys differ from the other runs")
     return sorted(first)
 
 
 def majority(named):
-    """{名: {键: 预测}} → {键: 多数票预测}。"""
+    """{name: {key: prediction}} -> {key: majority prediction}."""
     keys = _same_keys(named)
     voters = len(named)
     out = {}
@@ -37,7 +37,7 @@ def _right(pred, gold):
 
 
 def complementarity(a, b, gold):
-    """B 能补 A 多少错、又会在 A 对时唱反调多少。只计参考有效的键。"""
+    """How many of A's errors B fixes, and how often B is wrong when A is right."""
     keys = [k for k in _same_keys({"a": a, "b": b}) if gold[k] is not None]
     a_wrong = [k for k in keys if not _right(a[k], gold[k])]
     a_right = [k for k in keys if _right(a[k], gold[k])]
@@ -60,7 +60,7 @@ def complementarity(a, b, gold):
 
 
 def oracle(named, gold):
-    """任一组答对即算可恢复 —— 理论纠错上限,仅供分析。"""
+    """A task counts as recoverable if any run got it right; analysis only."""
     keys = [k for k in _same_keys(named) if gold[k] is not None]
     hit = sum(any(_right(p[k], gold[k]) for p in named.values()) for k in keys)
     return {"tasks": len(keys), "any_right": hit,

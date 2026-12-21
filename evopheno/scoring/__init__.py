@@ -1,4 +1,4 @@
-"""独立评分器 —— 唯一负责关联标签和患者的模块。不依赖 Agent 侧,不发模型请求。"""
+"""Independent scorer: the only code that joins labels and patients."""
 
 from .metrics import (bootstrap, join, join_pair, load_predictions, paired,
                       score)

@@ -1,7 +1,4 @@
-"""实验配置 —— 一份 run.json 描述一次运行(docs 05「建议的最小文件集合」)。
-
-配置一旦写进运行目录即冻结:续跑时配置摘要必须一致,否则另起运行号(R2)。
-"""
+"""Run configuration; frozen once written to a run directory (a resume needs the same digest)."""
 
 import dataclasses
 import hashlib
@@ -11,18 +8,8 @@ from .core import SPLITS, fail
 
 STRATEGIES = ("zeroshot", "agent", "arbitrate")
 
-#: 复核分歧时的裁决方式,须在运行前登记(docs 04)。
-#: `reviewer`:采纳复核答案。`adjudicate`:再开一次知情裁决调用。
-DISAGREEMENT_RULES = ("reviewer", "adjudicate")
-
 DEFAULT_BUDGET = {"model_requests": 1, "tool_steps": 0,
                   "input_tokens": 200_000, "output_tokens": 4_096}
-
-
-@dataclasses.dataclass(frozen=True)
-class Review:
-    role: str = "reviewer"
-    on_disagree: str = "reviewer"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -30,74 +17,60 @@ class RunConfig:
     run_id: str
     split: str
     strategy: str
-    #: 角色 → 端点别名。至少有 `main`;复核用 `reviewer`/`adjudicator`。
+    # role -> endpoint alias; "main" is required
     models: dict
     parent_id: str = None
-    #: 改动来源:human / optimizer。记录事实,不影响执行。
+    # who made the change: human or optimizer
     source: str = "human"
-    #: 唯一有意改变的部分,一句话(docs 02 比较登记表)。
+    # the one intended change relative to parent_id
     change: str = ""
     decoding: dict = dataclasses.field(
         default_factory=lambda: {"temperature": 0.0, "max_tokens": 256})
     budget: dict = dataclasses.field(default_factory=lambda: dict(DEFAULT_BUDGET))
-    #: 每个端点同时在途的请求上限,含复核与嵌套调用。
+    # in-flight request cap per endpoint
     concurrency: int = 8
-    #: 默认 Agent 可用的技能名(skills.tools.TOOLS 的子集)。
+    # subset of skills.tools.TOOLS open to the agent
     skills: tuple = ()
-    #: 追加在角色模板之后的策略文本。优化器改的就是它。
+    # strategy text appended after the role template; what an optimizer edits
     prompt_block: str = ""
-    review: Review = None
     seed: int = None
-    #: Test 必须在全部方案冻结后才能跑。
+    # Test runs only once every configuration is frozen
     frozen: bool = False
     cards: str = "controlled/frozen_cards.json"
     criteria: str = None
-    #: 仅 arbitrate:两份已完成运行的目录 {"primary": …, "reviewer": …}。
-    #: 缓存意见是预测产物,永远不是参考。
+    # arbitrate only: {"primary": run dir, "reviewer": run dir}; predictions, never the reference
     opinions: dict = None
 
     def __post_init__(self):
         if not self.run_id or "/" in self.run_id:
-            fail(f"run_id 非法:{self.run_id!r}")
-        if self.split not in SPLITS + ("synthetic",):
-            fail(f"分区非法:{self.split!r}")
+            fail(f"invalid run_id: {self.run_id!r}")
+        if self.split not in SPLITS:
+            fail(f"invalid split: {self.split!r}")
         if self.split == "test" and not self.frozen:
-            fail("Test 只在方案冻结后运行:配置须显式 frozen=true(验收 D6)")
+            fail("Test runs only after freezing: set frozen=true")
         if self.strategy not in STRATEGIES:
-            fail(f"策略非法:{self.strategy!r},可选 {STRATEGIES}")
+            fail(f"invalid strategy {self.strategy!r}; choose from {STRATEGIES}")
         if "main" not in self.models:
-            fail("models 必须给出 main 角色")
-        if self.strategy == "zeroshot" and self.skills:
-            fail("Z 不调工具")
-        if self.strategy == "zeroshot" and not self.review and self.budget["model_requests"] != 1:
-            fail("Z 只发一次请求:model_requests 必须为 1")
-        if self.review:
-            if self.review.on_disagree not in DISAGREEMENT_RULES:
-                fail(f"裁决方式非法:{self.review.on_disagree!r}")
-            needed = {self.review.role} | (
-                {"adjudicator"} if self.review.on_disagree == "adjudicate" else set())
-            if needed - set(self.models):
-                fail(f"复核需要角色 {sorted(needed)} 的模型")
+            fail("models must name a main role")
         unknown = set(self.budget) - set(DEFAULT_BUDGET)
         if unknown:
-            fail(f"预算含未知字段 {sorted(unknown)}")
+            fail(f"unknown budget fields {sorted(unknown)}")
+        if self.strategy in ("zeroshot", "arbitrate"):
+            if self.skills:
+                fail(f"{self.strategy} uses no tools")
+            if self.budget["model_requests"] != 1:
+                fail(f"{self.strategy} sends at most one request: model_requests must be 1")
         if self.strategy == "arbitrate":
             if not self.opinions or set(self.opinions) != {"primary", "reviewer"}:
-                fail("arbitrate 需要 opinions = {primary: 运行目录, reviewer: 运行目录}")
-            if self.skills or self.review:
-                fail("arbitrate 不调工具,也不再套复核")
-            if self.budget["model_requests"] != 1:
-                fail("arbitrate 只在分歧时发一次请求:model_requests 必须为 1")
+                fail("arbitrate needs opinions = {primary: run dir, reviewer: run dir}")
         elif self.opinions:
-            fail("只有 arbitrate 使用 opinions")
+            fail("only arbitrate takes opinions")
         if "verify_criteria" in self.skills and not self.criteria:
-            fail("开放 verify_criteria 需要冻结条件集 criteria")
+            fail("verify_criteria needs a criteria file")
 
     @classmethod
     def load(cls, blob):
         blob = dict(blob)
-        if blob.get("review"):
-            blob["review"] = Review(**blob["review"])
         blob["skills"] = tuple(blob.get("skills", ()))
         blob["budget"] = {**DEFAULT_BUDGET, **blob.get("budget", {})}
         return cls(**blob)
@@ -105,9 +78,6 @@ class RunConfig:
     def record(self):
         out = dataclasses.asdict(self)
         out["skills"] = list(self.skills)
-        if out["opinions"] is None:
-            # 非 arbitrate 配置不记这一项,已有运行的 config_digest 因而不变,续跑不受影响
-            del out["opinions"]
         return out
 
     def digest(self):

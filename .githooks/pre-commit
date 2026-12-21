@@ -1,16 +1,13 @@
 #!/usr/bin/env bash
-# CV1 pre-commit guard.
+# Pre-commit guard against committing MIMIC data (the PhysioNet DUA forbids sharing it,
+# and git history keeps it even after deletion).
 #
-# PhysioNet Credentialed Data Use Agreement 禁止向第三方共享数据。
-# golden_notes.csv 曾进入前身仓库的公开 git history —— 一旦进入历史,
-# 即使 rm 掉也会永久留存。这个钩子是那次事故的直接产物。
+# Refuses three kinds of staged content:
+#   1. data-shaped extensions (except templates/ and tests/fixtures/)
+#   2. CSVs with patient / admission / note id headers and data rows
+#   3. files with MIMIC de-identification placeholders, a sign of note text
 #
-# 拒绝三类暂存内容:
-#   1. 数据形状的扩展名(模板和夹具白名单除外)
-#   2. 含患者/住院/病历标识列头的 CSV
-#   3. 含疑似病历文本特征的文件
-#
-# `git add -f` 不是绕过手段 —— 钩子在 add 之后、commit 之前运行。
+# `git add -f` does not bypass it: the hook runs after add, before commit.
 set -euo pipefail
 
 staged=$(git diff --cached --name-only --diff-filter=ACM)
@@ -27,7 +24,7 @@ while IFS= read -r f; do
   [ -f "$f" ] || continue
 
   if [[ "$f" =~ $data_ext_re ]] && [[ ! "$f" =~ $allow_re ]]; then
-    note "$f" "数据形状的扩展名。只有 templates/ 与 tests/fixtures/ 下的 csv 可以进仓库。"
+    note "$f" "data-shaped extension; only csv under templates/ or tests/fixtures/ is allowed."
     continue
   fi
 
@@ -37,29 +34,25 @@ while IFS= read -r f; do
       if printf '%s' "$header" | grep -qE "$id_header_re"; then
         rows=$(( $(wc -l < "$f") - 1 ))
         if [ "$rows" -gt 0 ]; then
-          note "$f" "表头含患者/住院/病历标识且有 $rows 个数据行。模板必须是空表。"
+          note "$f" "header has patient/admission/note ids and $rows data rows; templates must be empty."
         fi
       fi
       ;;
   esac
 
-  # 病历文本特征:MIMIC 的去标识占位符。
-  #
-  # 一篇真实出院小结含几十个这样的占位符;源码和文档里提到它通常只有一两处
-  # (这个钩子自己的正则就是一例)。所以按文件类型分两档:数据形状的文件
-  # 出现一次就拒,源码与文档要出现 3 次以上才拒 —— 后者仍能挡住被整篇倒进
-  # .py 或 .md 的病历。
+  # MIMIC de-identification placeholders. A real note has dozens; code and docs mention
+  # one or two (as this hook's own regex does). Data files are refused on the first hit,
+  # code and docs from three, which still catches a note pasted into a .py or .md.
   case "$f" in
-    .githooks/*) placeholder_limit=0 ;;                       # 钩子自身豁免
+    .githooks/*) placeholder_limit=0 ;;                       # the hook itself
     *.py|*.md|*.sh|*.toml|*.yml|*.yaml|*.cfg|*.ini|*.txt) placeholder_limit=3 ;;
     *) placeholder_limit=1 ;;
   esac
   if [ "$placeholder_limit" -gt 0 ]; then
-    # grep 找不到匹配时返回 1,在 pipefail 下会让整个钩子静默退出 ——
-    # 那样的话「没有病历」反而变成「检查没跑」。|| true 是必须的。
+    # grep returns 1 on no match, which under pipefail would silently end the hook.
     hits=$( { grep -oE '\[\*\*[^]]*\*\*\]' "$f" 2>/dev/null || true; } | wc -l | tr -d ' ')
     if [ "${hits:-0}" -ge "$placeholder_limit" ]; then
-      note "$f" "含 $hits 处 MIMIC 去标识占位符 [**...**](阈值 $placeholder_limit),这是病历正文的特征。"
+      note "$f" "$hits MIMIC de-identification placeholders [**...**] (limit $placeholder_limit): looks like note text."
     fi
   fi
 done <<< "$staged"
@@ -67,14 +60,11 @@ done <<< "$staged"
 if [ "$fail" -ne 0 ]; then
   cat >&2 <<'MSG'
 
-提交被 CV1 pre-commit 钩子拒绝。
+Commit refused by the pre-commit data guard.
 
-这不是误报就放行的检查 —— 受限数据一旦进入 git 历史即构成
-PhysioNet DUA 违约,且无法通过删除文件补救。
-
-如果确属误判(例如一个真正的空表模板),把文件放到 templates/
-或 tests/fixtures/ 下,或移除标识列头。要临时跳过请明确说明理由后
-使用 --no-verify,但这条路径会被记入 deviations.csv。
+Restricted data in git history is a PhysioNet DUA breach that deleting the file
+cannot undo. If this is a genuine false positive (e.g. an empty template), move the
+file under templates/ or tests/fixtures/, or remove the id header.
 MSG
   exit 1
 fi

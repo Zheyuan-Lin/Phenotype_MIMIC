@@ -1,7 +1,7 @@
-"""技能登记表 —— 每项技能是一个普通函数 `(task, args) -> observation`(docs 04)。
+"""Skill registry. Each skill is a plain function `(task, args) -> observation`.
 
-新增技能只改这里和它自己的测试:写清输入、输出、失败方式,以及预期纠正的错误
-和可能引入的误判(docs 01)。技能**从不给标签**;无命中只表示本次未找到。
+A skill declares what it should correct and what it may get wrong; it never returns
+a label, and an empty result means not found, not absent.
 """
 
 import dataclasses
@@ -19,10 +19,10 @@ MAX_CONCEPTS = 12
 @dataclasses.dataclass(frozen=True)
 class Tool:
     name: str
-    #: 给模型看的参数说明。
+    # argument description shown to the model
     args: dict
     purpose: str
-    #: 预期纠正的错误 / 可能引入的误判。只进文档与 run.json,不进提示。
+    # expected corrections / possible errors; recorded, never shown to the model
     corrects: str
     risks: str
     run: callable
@@ -63,7 +63,7 @@ def read_context(task, args):
 
 
 def discover_evidence(task, args):
-    """S8:按模型给的说法铺正字法变体、全文搜索、按章节分组、抽出数值。"""
+    """S8: spelling variants of the model's terms, searched and grouped by section, with numbers."""
     concepts = _list_arg(args, "concepts", limit=MAX_CONCEPTS)
     sections = _text.sections(task.note)
     units = {u["id"]: u for u in task.units}
@@ -83,7 +83,7 @@ def discover_evidence(task, args):
 
 
 def analyze_events(task, args):
-    """S9:把模型给的事件归属绑定到原文行。矛盾事件并列,不合并、不裁决。"""
+    """S9: bind the model's events to note lines; conflicting events stay side by side."""
     items = [_events.check(i) for i in _list_arg(args, "items", limit=MAX_LINES)]
     units = {u["id"]: u["text"] for u in task.units}
     for item in items:
@@ -94,10 +94,10 @@ def analyze_events(task, args):
 
 
 def verify_criteria(task, args):
-    """S10:把模型的认领挂到本卡的三段原文上(阳性规则 / 单独不足 / 时间窗)。
+    """S10: file the model's claims against the card's positive rule, limit and time window.
 
-    程序只做归档与冲突标记,不判满足与否,也不给标签。同一条件既被认领 met 又被
-    认领 not_met 时,两边证据都保留,状态记 unresolved 并标 conflict。
+    Nothing is judged and no label is returned. A criterion claimed both met and not_met
+    keeps both line sets and becomes unresolved with conflict=true.
     """
     if not task.criteria:
         fail("no frozen criteria for this phenotype")
@@ -139,29 +139,32 @@ def verify_criteria(task, args):
 TOOLS = {t.name: t for t in (
     Tool("search_note", {"queries": "array of literal terms (case-insensitive)"},
          "Find lines containing literal terms.",
-         corrects="漏读长文中的关键句", risks="命中不等于阳性;无命中被误读为阴性",
+         corrects="key sentences missed in a long note",
+         risks="a hit is not a positive; a miss read as negative",
          run=search_note),
     Tool("read_context", {"anchor": "line id", "radius": "lines on each side, 0-10"},
          "Re-read the lines around one line.",
-         corrects="脱离上下文的否定或主体误读", risks="无", run=read_context),
+         corrects="negation or subject misread out of context", risks="none", run=read_context),
     Tool("discover_evidence", {"concepts": "array of surface forms to look for, at most 12"},
          "S8: search spelling variants of your terms across the note, grouped by "
          "section, with numbers and units on each line.",
-         corrects="同义词、缩写或其他章节中遗漏的线索",
-         risks="缩写多义导致误报;无命中被当作排除", run=discover_evidence),
+         corrects="clues missed under synonyms, abbreviations or other sections",
+         risks="ambiguous abbreviations cause false hits; a miss read as an exclusion",
+         run=discover_evidence),
     Tool("analyze_events",
          {"items": "array of {line, event, subject, temporality, assertion, status}; "
                    "subject: patient|family|unknown; temporality: historical|admission|"
                    "during_stay|unknown; assertion: confirmed|negated|suspected|"
                    "conditional|unknown; status: active|resolved|recurrent|unknown"},
          "S9: bind each event to its line with subject, time, negation and status.",
-         corrects="既往与本次、患者与亲属、否定与疑似的混淆",
-         risks="模型填错属性后被当作已核实", run=analyze_events),
+         corrects="confusing history with this stay, patient with family, negated with suspected",
+         risks="attributes the model filled wrongly get treated as verified", run=analyze_events),
     Tool("verify_criteria",
          {"claims": "array of {criterion_id, status: met|not_met|unresolved, lines}; "
                     "omit to read the criteria"},
          "S10: check your evidence against this definition's positive rule, "
          "insufficient-alone limits and time window.",
-         corrects="把单独不足的线索当成证据;窗口外证据;复合规则只满足一半",
-         risks="模型把复合规则误认领为 met", run=verify_criteria),
+         corrects="an insufficient clue taken as proof; out-of-window evidence; "
+                  "half of a composite rule",
+         risks="the model claims a composite rule met when only part holds", run=verify_criteria),
 )}

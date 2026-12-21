@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""独立评分。只读冻结预测、独立清单与受控参考,不发任何模型请求。
+"""Independent scoring of frozen predictions against the task list and sealed reference.
 
-    # 单组
+    # one run
     python3 scripts/score.py --run $RUNS/z-oss120 --out z.metrics.json
 
-    # 配对:候选与指定父版
+    # paired: candidate against its parent
     python3 scripts/score.py --run $RUNS/b0 --candidate $RUNS/e1 --out e1-vs-b0.json
 
-    # Build / Val 另写逐例反馈(Test 拒绝)
+    # per-example feedback for Build / Val (refused for Test)
     python3 scripts/score.py --run $RUNS/b0 --out b0.json --feedback
 """
 
@@ -54,7 +54,7 @@ def main():
     else:
         cmeta, ctasks = load_run(args.candidate)
         if [dict(t) for t in ctasks] != [dict(t) for t in tasks]:
-            fail("两组的任务清单不同,不能配对")
+            fail("the two runs have different task lists and cannot be paired")
         cpreds = scoring.load_predictions(pathlib.Path(args.candidate) / "predictions.csv",
                                           tasks, split=split)
         rows = scoring.join_pair(keys, preds, cpreds, reference, patient_of)
@@ -69,9 +69,9 @@ def main():
     prior = scoring.log_scoring(base, {
         "split": split, "run": meta["config"]["run_id"], "candidate": args.candidate,
         "out": str(pathlib.Path(args.out).resolve()), "feedback": args.feedback})
-    print("已写入", args.out)
+    print("wrote", args.out)
     if split == "test":
-        print(f"注意:这是第 {prior + 1} 次对 Test 评分(记录在 controlled/scoring_log.jsonl)")
+        print(f"note: Test has now been scored {prior + 1} times (controlled/scoring_log.jsonl)")
     return 0
 
 
@@ -79,5 +79,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except DataError as err:
-        print(f"拒绝:{err}", file=sys.stderr)
+        print(f"refused: {err}", file=sys.stderr)
         sys.exit(1)

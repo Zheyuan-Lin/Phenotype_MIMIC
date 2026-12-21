@@ -1,6 +1,6 @@
-"""成本汇总与 metrics.json(docs 02「成本与结果记录」)。
+"""Cost summaries, skill telemetry, the scoring log and metrics.json.
 
-逐例反馈只对 Build 与 Val 发布,且只能在全部预测固定之后;Test 只出汇总(D6)。
+Per-example feedback is written for Build and Val only; Test gets aggregates only.
 """
 
 import collections
@@ -12,9 +12,9 @@ import statistics
 
 from ..core import fail
 
-FEEDBACK_SPLITS = ("build", "val", "synthetic")
+FEEDBACK_SPLITS = ("build", "val")
 
-#: 评分器不依赖 data 模块(只依赖 core),所以仓库根在这里单独取。
+# The scorer depends only on core, so the repo root is taken here rather than from data.
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
@@ -31,7 +31,7 @@ def _pct(values, q):
 
 
 def cost(run_dir):
-    """全部已发生请求都计成本;用量缺失单列比例,不填 0。"""
+    """Every request that happened is costed; missing usage is reported as a rate, not 0."""
     events = _read_jsonl(pathlib.Path(run_dir) / "events.jsonl")
     replies = [e for e in events if e["kind"] == "reply"]
     sent = sum(e["kind"] == "sent" for e in events)
@@ -59,7 +59,7 @@ def cost(run_dir):
             "comparable": missing == 0 and sent == len(replies)}
 
 
-#: 高级技能。B1 相对 B0 新开放的就是这三项。
+# The three skills B1 opens on top of B0.
 ADVANCED = ("discover_evidence", "analyze_events", "verify_criteria")
 
 
@@ -73,13 +73,13 @@ def _stream(path):
 
 
 def tasks_using(run_dir, names=ADVANCED):
-    """调用过 `names` 中任一技能的任务键集合。"""
+    """Keys of tasks that called any of `names`."""
     return {(e["doc_key"], e["phenotype"]) for e in _stream(pathlib.Path(run_dir) / "events.jsonl")
             if e["kind"] == "tool" and e["tool"] in names}
 
 
 def tool_usage(run_dir):
-    """技能遥测,全部由 events.jsonl 与 results.jsonl 派生 —— 描述性,不是因果证据。"""
+    """Skill telemetry derived from events.jsonl and results.jsonl; descriptive, not causal."""
     run_dir = pathlib.Path(run_dir)
     calls, errors, tokens = {}, collections.Counter(), {}
     s10 = collections.Counter()
@@ -130,9 +130,9 @@ def tool_usage(run_dir):
 
 
 def log_scoring(base, entry):
-    """每次读参考都追加一行到受控区 controlled/scoring_log.jsonl(docs 02 披露 Test 使用次数)。
+    """Append one line to controlled/scoring_log.jsonl for every reference read.
 
-    返回此前同分区的记录数。
+    Returns how many earlier entries share this split (Test use is disclosed).
     """
     path = pathlib.Path(base) / "controlled" / "scoring_log.jsonl"
     prior = sum(e["split"] == entry["split"] for e in _stream(path))
@@ -147,19 +147,19 @@ def log_scoring(base, entry):
 
 
 def write(out_path, result, *, split, rows=None):
-    """写 <名>.metrics.json;Build/Val 另写同前缀的 <名>.feedback.jsonl(逐例对错)。"""
+    """Write <name>.metrics.json; for Build/Val also <name>.feedback.jsonl (per example)."""
     if rows is not None and split not in FEEDBACK_SPLITS:
-        fail(f"{split} 不发布逐例反馈 —— Test 只出汇总")
+        fail(f"{split}: no per-example feedback; Test gets aggregates only")
     out_path = pathlib.Path(out_path).expanduser().resolve()
     if out_path.parent == _REPO or _REPO in out_path.parents:
-        fail(f"{out_path} 在仓库内 —— 评分产物只能写到受控区")
+        fail(f"{out_path} is inside the repo; scoring outputs go to the controlled area")
     old = os.umask(0o077)
     try:
         out_path.write_text(json.dumps({"split": split, **result}, ensure_ascii=False,
                                        indent=1, sort_keys=True) + "\n")
         if rows is None:
             return out_path
-        # 与 metrics 同名前缀,同一目录下多个模型的逐例反馈不会互相覆盖
+        # named after the metrics file so several models in one directory do not collide
         feedback = out_path.with_name(out_path.name.split(".")[0] + ".feedback.jsonl")
         with open(feedback, "w", encoding="utf-8") as fh:
             for r in rows:

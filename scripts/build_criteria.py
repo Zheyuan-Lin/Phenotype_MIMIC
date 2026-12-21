@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""从冻结卡包机械生成 S10 条件集(criteria-v2)。
+"""Generate the S10 criteria (criteria-v2) from a frozen card file.
 
     python3 scripts/build_criteria.py cards.json criteria.json
 
-每张卡三条:Positive rule、Insufficient alone、Time window 的整段原文。没有任何
-人工解读(不切分、不判 AND/OR、不写阈值),所以条件集只是卡的另一种排列,
-随卡的摘要一起固定,不需要另行签核。
+Three criteria per card: the whole Positive rule, Insufficient alone and Time window
+fields. Nothing is interpreted (no splitting, no AND/OR, no thresholds), so the
+criteria are just a rearrangement of the cards and need no separate sign-off.
 """
 
 import argparse
@@ -30,19 +30,19 @@ def build(cards_path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cards", help="build_cards.py 的产物")
-    ap.add_argument("target", help="写出的条件集(JSON)")
+    ap.add_argument("cards", help="output of build_cards.py")
+    ap.add_argument("target", help="criteria file to write (JSON)")
     args = ap.parse_args()
     try:
         blob, loaded = build(args.cards)
     except DataError as err:
-        print(f"拒绝:{err}", file=sys.stderr)
+        print(f"refused: {err}", file=sys.stderr)
         return 1
     pathlib.Path(args.target).write_text(
         json.dumps(blob, ensure_ascii=False, indent=1, sort_keys=True) + "\n",
         encoding="utf-8")
     total = sum(len(v["criteria"]) for v in blob["phenotypes"].values())
-    print(f"写出 {len(blob['phenotypes'])} 个表型、{total} 条条件 → {args.target}")
+    print(f"wrote {len(blob['phenotypes'])} phenotypes, {total} criteria -> {args.target}")
     print(f"criteria_digest={loaded['digest'][:16]}")
     return 0
 

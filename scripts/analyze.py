@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""离线分析 —— 只组合已有运行的预测,不发模型请求。Build / Val 可用,Test 拒绝。
+"""Offline analysis of finished runs; no model requests. Build and Val only.
 
-    # 两两互补矩阵 + Oracle 上限
+    # pairwise complementarity matrix + oracle upper bound
     python3 scripts/analyze.py complement --run gemma=$RUNS/z-build/gemma31 \\
         --run med=$RUNS/z-build/med27 --run oss=$RUNS/z-build/oss120 --out $RUNS/an/complement.json
 
-    # 多数投票(C0 / C1),与指定基线配对比较
+    # majority vote (C0 / C1) paired against a named baseline
     python3 scripts/analyze.py vote --name C0 --baseline gemma --run gemma=... --run med=... \\
         --run oss=... --out $RUNS/an/C0.metrics.json
 
-    # B1 相对 B0 的技能遥测与纠错拆分(描述性)
+    # B1 skill telemetry and corrections split by advanced-skill use (descriptive)
     python3 scripts/analyze.py skills --run $RUNS/B1-gemma31-build \\
         --parent $RUNS/B0-gemma31-build --out $RUNS/an/B1-skills.json
 """
@@ -33,25 +33,25 @@ from evopheno.scoring import ensemble, report                     # noqa: E402
 def load_runs(specs):
     """name=dir … → (split, tasks, {name: dir}, {name: predictions})。
 
-    所有运行必须同分区、同清单、同定义卡,否则拒绝组合。
+    Every run must share split, task list and cards.
     """
     dirs = {}
     for spec in specs:
         name, sep, path = spec.partition("=")
         if not sep or not name or name in dirs:
-            fail(f"--run 应为不重复的 name=dir,收到 {spec!r}")
+            fail(f"--run must be a unique name=dir, got {spec!r}")
         dirs[name] = pathlib.Path(path)
     metas = {n: json.loads((d / "run.json").read_text()) for n, d in dirs.items()}
     first = next(iter(metas.values()))
     for name, meta in metas.items():
         for field in ("tasks_sha256", "cards"):
             if meta[field] != first[field]:
-                fail(f"{name} 的 {field} 与其他运行不同,不能组合")
+                fail(f"{name}: {field} differs from the other runs")
         if meta["config"]["split"] != first["config"]["split"]:
-            fail(f"{name} 的分区与其他运行不同")
+            fail(f"{name}: split differs from the other runs")
     split = first["config"]["split"]
     if split == "test":
-        fail("Test 不做离线组合与选择分析")
+        fail("Test is not used for offline combination or selection")
     tasks = data.read_tasks(next(iter(dirs.values())) / "tasks.csv")
     preds = {n: scoring.load_predictions(d / "predictions.csv", tasks, split=split)
              for n, d in dirs.items()}
@@ -87,7 +87,7 @@ def complement(args, base):
 def vote(args, base):
     split, tasks, _, preds = load_runs(args.run)
     if args.baseline not in preds:
-        fail(f"--baseline {args.baseline!r} 不在 --run 里")
+        fail(f"--baseline {args.baseline!r} is not among --run")
     keys, reference, patient_of = data.scoring_inputs(base, tasks, split)
     voted = ensemble.majority(preds)
     out = pathlib.Path(args.out)
@@ -152,7 +152,7 @@ def main():
     scoring.write(args.out, result, split=split)
     scoring.log_scoring(base, {"split": split, "analysis": args.cmd,
                                "out": str(pathlib.Path(args.out).resolve())})
-    print("已写入", args.out)
+    print("wrote", args.out)
     return 0
 
 
@@ -160,5 +160,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except DataError as err:
-        print(f"拒绝:{err}", file=sys.stderr)
+        print(f"refused: {err}", file=sys.stderr)
         sys.exit(1)

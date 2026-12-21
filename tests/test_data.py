@@ -1,4 +1,4 @@
-"""D1–D3:分区、键与参考的核对。"""
+"""D1-D3: partition, key and reference checks."""
 
 import csv
 
@@ -19,11 +19,11 @@ def test_clean_partition_passes(tmp_path):
 
 
 @pytest.mark.parametrize("docs,index,needle", [
-    ([("d1", "p1", "build"), ("d2", "p1", "val")], (), "跨区"),
-    ([("d1", "p1", "build"), ("d1", "p2", "build")], (), "同一小结"),
+    ([("d1", "p1", "build"), ("d2", "p1", "val")], (), "spans splits"),
+    ([("d1", "p1", "build"), ("d1", "p2", "build")], (), "linked to both"),
     (DOCS, [{"doc_key": "d1", "dup_group": "g", "status": "included"},
-            {"doc_key": "d3", "dup_group": "g", "status": "included"}], "重复簇"),
-    (DOCS, [{"doc_key": "d1", "dup_group": "", "status": "pending_review"}], "未放行"),
+            {"doc_key": "d3", "dup_group": "g", "status": "included"}], "duplicate cluster"),
+    (DOCS, [{"doc_key": "d1", "dup_group": "", "status": "pending_review"}], "not included"),
 ])
 def test_d1_partition_conflicts_stop_before_running(tmp_path, docs, index, needle):
     base = write_root(tmp_path, docs, index=index)
@@ -62,24 +62,24 @@ def test_d2_independent_roster_rejects_bad_keys(tmp_path):
     tasks = _tasks(base)
     assert len(load_predictions(_write_preds(tmp_path / "ok.csv", tasks), tasks)) == 32
 
-    # 双方与任务文件同时删除同一键:独立名册仍要求它在
+    # dropping a key from both predictions and tasks.csv is still caught by the roster
     dropped = ("d1", PHENOTYPES[0])
     shrunk = [t for t in tasks if (t["doc_key"], t["phenotype"]) != dropped]
     assert data.expand(data.note_hashes(base, ["d1", "d2"])) != shrunk
-    with pytest.raises(DataError, match="缺"):
+    with pytest.raises(DataError, match="missing"):
         load_predictions(_write_preds(tmp_path / "a.csv", tasks, drop={dropped}), tasks)
 
     dup = dict(run_id="R", split="build", doc_key="d1", phenotype=PHENOTYPES[0],
                final_state="1", note_sha256=tasks[0]["note_sha256"])
-    with pytest.raises(DataError, match="重复"):
+    with pytest.raises(DataError, match="duplicate"):
         load_predictions(_write_preds(tmp_path / "b.csv", tasks, extra=[dup]), tasks)
     foreign = dict(dup, doc_key="zz")
-    with pytest.raises(DataError, match="清单外"):
+    with pytest.raises(DataError, match="outside the task list"):
         load_predictions(_write_preds(tmp_path / "c.csv", tasks, extra=[foreign]), tasks)
 
     def bad_hash(rows):
         rows[0]["note_sha256"] = "0" * 64
-    with pytest.raises(DataError, match="哈希"):
+    with pytest.raises(DataError, match="hash"):
         load_predictions(_write_preds(tmp_path / "d.csv", tasks, mutate=bad_hash), tasks)
 
 
@@ -100,21 +100,21 @@ def test_d3_reference_missing_vs_deleted(tmp_path):
             w.writeheader()
             w.writerows(rows)
         (sealed).chmod(0o700)
-    with pytest.raises(DataError, match="缺行"):
+    with pytest.raises(DataError, match="missing"):
         data.reference(base, keys)
 
 
 def test_note_hash_mismatch_blocks(tmp_path):
     base = write_root(tmp_path, DOCS)
     (base / "raw" / "notes" / "d1.txt").write_text("edited")
-    with pytest.raises(DataError, match="哈希"):
+    with pytest.raises(DataError, match="hash"):
         data.read_note(base, "d1", data.note_hashes(base, ["d1"])["d1"])
 
 
 def test_prediction_side_refuses_a_readable_reference(tmp_path):
     import os
     base = write_root(tmp_path, DOCS)
-    with pytest.raises(DataError, match="可读"):
+    with pytest.raises(DataError, match="readable"):
         data.check_sealed(base)
     data.seal(base)
     assert data.check_sealed(base)

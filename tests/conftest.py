@@ -1,4 +1,4 @@
-"""共用夹具:合成受控区、合成定义卡、可编排的假端点。全部离线。"""
+"""Shared fixtures: a synthetic controlled area, synthetic cards and a scriptable endpoint."""
 
 import asyncio
 import csv
@@ -72,7 +72,7 @@ def write_root(base, docs, *, reference=None, index=()):
 
 
 class FakeEndpoint:
-    """可编排的假端点。`reply(body) -> str | dict`,dict 原样作为服务回包。"""
+    """Scriptable endpoint: `reply(body) -> str | dict`; a dict is returned as the raw reply."""
 
     def __init__(self, reply=lambda body: '{"label": 0}', *, model="fake-model",
                  delay=0.0, finish="stop", usage=True):
@@ -100,7 +100,7 @@ async def count_chars(endpoint, body):
 
 def client(fake, *, context=100_000, concurrency=4, count=count_chars, host="localhost"):
     endpoint = Endpoint(alias="oss120", model=fake.model, base_url=f"http://{host}/svc",
-                        api="chat", allowed_hosts=("localhost",), context_tokens=context)
+                        allowed_hosts=("localhost",), context_tokens=context)
     return Client(endpoint, concurrency=concurrency, transport=fake, count_tokens=count)
 
 
@@ -117,7 +117,7 @@ def user_payload(body):
 
 @pytest.fixture(autouse=True)
 def _reopen_sealed(tmp_path):
-    """评分器会把 sealed/ 封回 000;测试结束后放开,好让 pytest 清理临时目录。"""
+    """The scorer re-seals sealed/ to 000; reopen it so pytest can clean up."""
     yield
     for path in tmp_path.rglob("sealed"):
         path.chmod(0o700)

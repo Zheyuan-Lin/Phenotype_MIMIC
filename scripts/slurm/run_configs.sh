@@ -7,21 +7,20 @@
 #SBATCH -t 5-00:00:00
 #SBATCH -o ../runs/%x_%j.out
 #
-# 依次跑若干配置,一次只压一个端点;每个配置跑完即评分,有父版就配对比较。
+# Run configs one after another (one endpoint at a time); score each, and pair it with its parent.
 #
 #   cd /labs/sarkerlab/zlin252/mipa/evopheno-v3
 #   sbatch scripts/slurm/run_configs.sh configs/b0-agent-build.json configs/b1-agent-build.json
-#   sbatch scripts/slurm/run_configs.sh --patients 3 configs/b0-agent-build.json   # 试跑
+#   sbatch scripts/slurm/run_configs.sh --patients 3 configs/b0-agent-build.json   # pilot
 #
-# 产物:../runs/<run_id>/,评分 ../runs/<run_id>.metrics.json(及 .feedback.jsonl),
-# 父版存在时另写 ../runs/<run_id>.vs-parent.json;开放技能的配置另写 .skills.json。
-# 父版按 ../runs/<parent_id> 查找(Z 的结果在 z-build/ 下,用软链接指过去)。
-# 中断后同一命令重投即可续跑。
+# Outputs: ../runs/<run_id>/ and ../runs/<run_id>.metrics.json (+ .feedback.jsonl);
+# ../runs/<run_id>.vs-parent.json when ../runs/<parent_id> exists; .skills.json for agents.
+# Resubmit the same command to resume.
 set -uo pipefail
 umask 077
 
 module load python/3.13 && . .venv/bin/activate && source scripts/slurm/env.sh &&
-    python -c "import evopheno" || { echo "环境初始化失败"; exit 1; }
+    python -c "import evopheno" || { echo "environment setup failed"; exit 1; }
 
 RUNS=../runs
 EXTRA=()
@@ -40,10 +39,10 @@ for cfg in "$@"; do
     parent=$(field "$cfg" 'c.get("parent_id") or ""')
     skills=$(field "$cfg" 'len(c.get("skills", []))')
     echo "===== $run_id ($alias)  $(date '+%F %T')"
-    up "$alias" || { echo "跳过 $run_id:端点不可用"; continue; }
-    python scripts/slurm/preflight.py --config "$cfg" || { echo "跳过 $run_id:预检未通过"; continue; }
+    up "$alias" || { echo "skip $run_id: endpoint unavailable"; continue; }
+    python scripts/slurm/preflight.py --config "$cfg" || { echo "skip $run_id: preflight failed"; continue; }
     python -u scripts/run.py --config "$cfg" --out "$RUNS/$run_id" "${EXTRA[@]}" || {
-        echo "$run_id 运行中止(见上),继续下一个配置"; continue; }
+        echo "$run_id stopped (see above); next config"; continue; }
 
     python scripts/score.py --run "$RUNS/$run_id" --out "$RUNS/$run_id.metrics.json" --feedback
     if [ -n "$parent" ] && [ -f "$RUNS/$parent/predictions.csv" ]; then
@@ -75,4 +74,4 @@ for name in (".vs-parent.json", ".skills.json"):
                                                 "first_turn_submit_rate", "calls_by_name")})
 EOF
 done
-echo "===== 全部结束 $(date '+%F %T')"
+echo "===== done $(date '+%F %T')"

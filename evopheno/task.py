@@ -1,7 +1,7 @@
-"""单个任务的执行环境:输入、预算、受限调用接口(docs 03「一项任务如何执行」)。
+"""Per-task execution: input, budget and the only interface a strategy may use.
 
-策略只通过 `Context.call` 发模型请求、通过 `Context.tool` 用技能。两者都在这里
-计费、留痕。任务结束即丢弃 Context,跨任务不留任何状态。
+Strategies send requests through `Context.call` and run skills through `Context.tool`;
+both are billed and logged here. A Context is discarded when its task ends.
 """
 
 import dataclasses
@@ -12,14 +12,16 @@ from .core import DataError
 from .skills import text as _text
 from .skills import tools as _tools
 
+TOOL_BUDGET_EXHAUSTED = "tool budget exhausted; submit your label"
+
 
 class BudgetExhausted(DataError):
-    """任务预算耗尽。由运行器记为 FAIL(BUDGET)。"""
+    """The task ran out of budget; recorded as FAIL(BUDGET)."""
 
 
 @dataclasses.dataclass
 class TaskInput:
-    """模型可见的全部内容:本份小结与当前定义卡。不含患者键或分区。"""
+    """Everything the model may see: this note and this definition card."""
 
     doc_key: str
     phenotype: str
@@ -44,7 +46,7 @@ class Outcome:
 
 
 class Budget:
-    """计数器。每次已发生的请求都计费,用量缺失单独计数,不填 0。"""
+    """Usage counters. Missing usage is counted separately, never filled with 0."""
 
     def __init__(self, caps):
         self.caps = dict(caps)
@@ -53,7 +55,7 @@ class Budget:
 
     def check(self, field):
         if self.used[field] >= self.caps[field]:
-            raise BudgetExhausted(f"{field} 已用尽({self.caps[field]})")
+            raise BudgetExhausted(f"{field} exhausted ({self.caps[field]})")
 
     def before_request(self):
         for field in ("model_requests", "input_tokens", "output_tokens"):
@@ -63,7 +65,6 @@ class Budget:
     def after_reply(self, reply):
         if reply.input_tokens is None or reply.output_tokens is None:
             self.usage_missing += 1
-            # 输入按发送前计数保守记入,输出未知。缺失本身另报比例。
             self.used["input_tokens"] += reply.prompt_tokens_counted or 0
         else:
             self.used["input_tokens"] += reply.input_tokens
@@ -73,32 +74,29 @@ class Budget:
         return {**self.used, "usage_missing": self.usage_missing}
 
 
-TOOL_BUDGET_EXHAUSTED = "tool budget exhausted; submit your label"
-
-
 class Context:
-    """策略可用的受限接口。`clients` 是角色 → Client。"""
+    """`clients` maps role -> Client."""
 
     def __init__(self, task, clients, budget, log, *, skills=(), decoding=None,
-                 max_tokens=256, prompt_block="", attempt=1):
+                 prompt_block=""):
         self.task = task
         self.clients = clients
         self.budget = budget
         self.skills = tuple(skills)
         self.prompt_block = prompt_block
         self._log = log
-        self._decoding = {k: v for k, v in (decoding or {}).items() if k != "max_tokens"}
-        self._max_tokens = (decoding or {}).get("max_tokens", max_tokens)
-        self._attempt = attempt
+        decoding = dict(decoding or {})
+        self._max_tokens = decoding.pop("max_tokens", 256)
+        self._decoding = decoding
         self._seq = 0
 
     def _emit(self, **event):
         self._seq += 1
         self._log({"doc_key": self.task.doc_key, "phenotype": self.task.phenotype,
-                   "attempt": self._attempt, "seq": self._seq, **event})
+                   "seq": self._seq, **event})
 
     async def call(self, role, messages, *, step):
-        """发一次请求。先写 `sent` 再发送,所以中断后能区分“未发出”与“已发出无回执”(R2)。"""
+        """Log `sent` before sending, so an interrupted run can tell unsent from unanswered."""
         client = self.clients[role]
         self.budget.before_request()
         first = self.budget.used["model_requests"] == 1
@@ -108,12 +106,11 @@ class Context:
             reply = await client.send(messages, max_tokens=self._max_tokens,
                                       decoding=self._decoding)
         except ContextExceeded as err:
-            # 放不下的小结记本任务 FAIL(CONTEXT),不阻断整轮:Build 实测约 0.5–1% 的
-            # 小结超过 12,544 上下文,阻断会让整轮无法运行。首轮超限单独标记,报告时
-            # 按“全文不可达”单列,不与模型答错混在一起。
+            # A note that does not fit fails its own task only; first_turn marks the
+            # cases where the note could never be read at all.
             self._emit(kind="not_sent", role=role, step=step, error="CONTEXT",
                        first_turn=first, detail=str(err))
-            self.budget.used["model_requests"] -= 1      # 确实没有发出
+            self.budget.used["model_requests"] -= 1
             raise
         self.budget.after_reply(reply)
         self._emit(kind="reply", role=role, step=step, text=reply.text,
@@ -124,12 +121,12 @@ class Context:
         return reply
 
     def tool(self, name, args, *, step):
-        """执行一项已开放的技能。参数不合法返回错误观察,不抛出。"""
+        """Run an open skill. Bad arguments become an error observation, never an exception."""
         if name not in self.skills:
             observation = {"error": f"tool {name!r} is not available"}
         elif self.budget.used["tool_steps"] >= self.budget.caps["tool_steps"]:
-            # 工具次数用完只结束这一步,不结束任务:模型还能用剩下的请求提交。
-            # 否则多用工具的配置会因 FAIL(BUDGET) 吃亏,比较就不公平。
+            # Ends the step, not the task, so tool-heavy configs are not penalised
+            # with FAIL(BUDGET) before they can submit.
             observation = {"error": TOOL_BUDGET_EXHAUSTED}
         else:
             self.budget.used["tool_steps"] += 1

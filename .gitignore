@@ -1,13 +1,12 @@
 # ============================================================
-# MIMIC 数据:绝不入库
-# PhysioNet Credentialed Data Use Agreement 禁止向第三方共享数据。
-# 一旦提交进 git 历史,即使之后删除也会永久留在历史里,
-# push 到任何远程(含 private repo)都构成 DUA 违约。
+# MIMIC data never enters the repo.
+# The PhysioNet Credentialed Data Use Agreement forbids sharing it. Once in git
+# history it stays there even after deletion, and pushing it anywhere is a breach.
 # ============================================================
 data/
 docs/
 
-# 兜底:病历文本与标签文件,出现在任何位置都忽略
+# Note text and label files, wherever they appear
 **/NOTEEVENTS*
 **/*note*.csv
 **/*notes*.json
@@ -16,7 +15,7 @@ docs/
 **/mimic-iii*/
 **/mimic-iv*/
 
-# 大文件 / 中间产物
+# Large files / intermediates
 *.csv.gz
 *.parquet
 *.feather
@@ -39,22 +38,20 @@ env/
 .mypy_cache/
 .ruff_cache/
 
-# 凭证 / 配置
+# Credentials
 .env
 .env.*
 *.pem
 *.key
 
-# 编辑器 / 系统
+# Editors / OS
 .DS_Store
 .vscode/
 .idea/
 
 # ============================================================
-# CV1 第二道防线:数据形状的文件在仓库任何位置一律拒绝
-# 即使有人从新路径 stage,扩展名层也会挡住。
-# 灵感来自前身仓库的 deny-by-default 结构(golden_notes.csv
-# 曾进入公开 git history,这一层是那次事故的直接产物)。
+# Second line: data-shaped files are refused anywhere in the repo
+# (golden_notes.csv once reached a predecessor repo's public history).
 # ============================================================
 *.tsv
 *.pickle
@@ -64,25 +61,22 @@ env/
 *.sav
 *.zip
 
-# 受控区绝不应出现在仓库内,但万一被软链或误放
+# The controlled area must never be inside the repo, even via a symlink
 /controlled/
 /sealed/
 mimic-controlled/
 legacy-copy-*/
 
 # ============================================================
-# 第三道防线:仓库根目录下的 csv 一律拒绝。
-# 2026-12-17 discharge.csv(3.3G)与 radiology.csv(2.7G)被放在根目录,
-# 上面每一条模式都没匹配上 —— *note*.csv 挡不住 discharge.csv。
-# templates/ 与 tests/fixtures/ 都是子目录,所以根目录 csv 永远不合法。
+# Third line: no csv at the repo root (discharge.csv once landed there and
+# matched none of the patterns above).
 # ============================================================
 /*.csv
 
-# 外部仓库的克隆:MIPA 数据卡自带 .git,且 labels.csv 带 subject_id 表头。
-# 它在 GitHub 公开可得,按来源引用,不 vendoring 进本仓库。
+# Clone of the public MIPA datacard repo (its labels.csv has subject_id); cited, not vendored.
 MIPA-datacard/
 
-# MIMIC-IV-Note 发布的文件名(没有 note 字样,逐个点名)
+# MIMIC-IV-Note release file names (no "note" in them)
 discharge.csv
 discharge_detail.csv
 radiology.csv
@@ -90,15 +84,15 @@ radiology_detail.csv
 **/discharge*.csv
 **/radiology*.csv
 
-# 允许的例外:空表模板与合成夹具必须能进 git
+# Exceptions: empty templates and synthetic fixtures
 !templates/**/*.csv
 !tests/fixtures/**/*.csv
 
-# 端点身份与凭据由受控环境注入,不进仓库(§04.1)
+# Endpoint identity comes from the environment
 scripts/slurm/env.sh
 
-# 运行与评分产物:events.jsonl 含病历原文,feedback.jsonl 含逐例金标。
-# 代码层面已拒绝把产物写进仓库,这里是第二道防线。
+# Run and scoring outputs: events.jsonl holds note text, feedback.jsonl per-example labels.
+# The code already refuses repo paths; this is the second line.
 *.jsonl
 runs/
 preflight/

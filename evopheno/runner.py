@@ -1,17 +1,15 @@
-"""Runner —— 任务清单与实验配置 → 已完成任务和运行统计(docs 03、05)。
+"""Runner: task list + configuration -> one final state per task.
 
-运行目录(留在获准区域):
+Run directory (outside the repo, owner-only):
 
-    run.json         配置、输入摘要、端点指纹、模板摘要
-    tasks.csv        从独立名册展开的任务键
-    events.jsonl     每次请求、回复与工具调用
-    results.jsonl    单写入者每项追加一条终态,作为恢复依据
-    predictions.csv  全部任务完成后从 results 导出
+    run.json         configuration, input digests, endpoint fingerprints
+    tasks.csv        task keys expanded from the roster
+    events.jsonl     every request, reply and tool call
+    results.jsonl    one final state per task, appended by a single writer
+    predictions.csv  exported once every task has a final state
 
-单进程异步。所有写入都发生在事件循环线程里,一个目录只允许一个写入者(.lock)。
-
-恢复规则(R2):已有终态 → 跳过;`events` 里有 `sent` 但没有终态 → **发出后无回执**,
-停下等人工核查服务记录,不自动当成未执行;两者都没有 → 继续。
+Resume: a task with a final state is skipped; a task with `sent` but no final state
+was sent without a reply and stops the run until checked; anything else runs.
 """
 
 import asyncio
@@ -20,7 +18,7 @@ import json
 import os
 
 from . import data, prompts
-from .core import FINAL_STATES, ConfigBlocked, fail
+from .core import FINAL_STATES, fail
 from .client import ContextExceeded
 from .task import Budget, BudgetExhausted, Context, TaskInput
 
@@ -33,23 +31,23 @@ def _key(row):
 
 
 def read_jsonl(path):
-    """逐行解析。损坏行或尾部半行即拒绝 —— 先隔离检查,不跳过。"""
+    """Strict line-by-line parse; a corrupt or half-written line is refused, never skipped."""
     if not path.exists():
         return []
     blob = path.read_bytes()
     if blob and not blob.endswith(b"\n"):
-        fail(f"{path.name} 尾部是半行 —— 先隔离检查,不能续写")
+        fail(f"{path.name} ends with a half-written line; inspect it before resuming")
     rows = []
     for n, line in enumerate(blob.decode("utf-8").splitlines(), 1):
         try:
             rows.append(json.loads(line))
         except json.JSONDecodeError:
-            fail(f"{path.name} 第 {n} 行损坏 —— 先隔离检查")
+            fail(f"{path.name} line {n} is corrupt; inspect it before resuming")
     return rows
 
 
 class Writer:
-    """追加写 + 每行落盘。"""
+    """Append-only, fsync per line."""
 
     def __init__(self, path):
         self._fh = open(path, "a", encoding="utf-8")
@@ -64,31 +62,28 @@ class Writer:
 
 
 def manifest(config, tasks, library, clients, criteria=None, opinions=None):
-    """run.json 的内容。续跑时必须逐字相同。"""
-    out = {"config": config.record(), "config_digest": config.digest(),
+    """run.json content; a resume must match it exactly."""
+    return {"config": config.record(), "config_digest": config.digest(),
             "tasks_sha256": data.sha256(json.dumps(tasks, sort_keys=True)),
             "k": len(tasks),
             "cards": library.digest(), "prompts": prompts.digest(),
             "criteria": criteria["digest"] if criteria else None,
+            "opinions": opinions,
             "endpoints": {role: c.endpoint.fingerprint() for role, c in clients.items()}}
-    if opinions is not None:
-        # 缓存意见的来源与指纹:换了意见文件就是另一份输入,续跑会被拒绝
-        out["opinions"] = opinions
-    return out
 
 
 def state(out_dir, tasks):
-    """→ (已完成键, 发出后无回执的键)。重复终态、外来键都拒绝。"""
+    """-> (finished keys, keys sent without a final state)."""
     expected = {_key(t) for t in tasks}
     done = {}
     for row in read_jsonl(out_dir / "results.jsonl"):
         key = _key(row)
         if key not in expected:
-            fail(f"results 里有清单外的键 {key}")
+            fail(f"results has a key outside the task list: {key}")
         if key in done:
-            fail(f"results 里 {key} 有重复终态")
+            fail(f"results has two final states for {key}")
         if row["final_state"] not in FINAL_STATES:
-            fail(f"{key} 的终态非法:{row['final_state']!r}")
+            fail(f"{key}: invalid final state {row['final_state']!r}")
         done[key] = row
     sent = {_key(e) for e in read_jsonl(out_dir / "events.jsonl") if e["kind"] == "sent"}
     return done, sent - set(done)
@@ -102,7 +97,7 @@ class Lock:
         try:
             fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            fail(f"{self.path} 已存在 —— 一个运行目录只允许一个写入者")
+            fail(f"{self.path} exists; a run directory allows one writer")
         os.write(fd, str(os.getpid()).encode())
         os.close(fd)
         return self
@@ -113,17 +108,11 @@ class Lock:
 
 async def run(config, tasks, *, load_note, library, clients, strategy, out_dir,
               criteria=None, opinions=None, resolve_unanswered=False, workers=None):
-    """跑完清单里剩余的任务,返回终态计数。
+    """Run the remaining tasks and return final-state counts.
 
-    Args:
-        tasks: `data.read_tasks` 的行。顺序就是派发顺序。
-        load_note: `(doc_key, note_sha256) -> str`,读取时核对哈希。
-        clients: 角色 → `client.Client`。
-        criteria: `skills.criteria.load` 的结果;开放 S10 时必须给。
-        opinions: arbitrate 的缓存意见指纹(来源运行、predictions.csv 的 sha256),进 run.json。
-        strategy: `strategies.build(config)`。
-        resolve_unanswered: 人工核查过“发出后无回执”的任务后,按登记政策把它们
-            统一记为 FAIL(INTERRUPTED)。不会重发。
+    `load_note(doc_key, sha256)` checks the hash; `criteria` is the loaded S10 set;
+    `opinions` are arbitrate's source fingerprints. `resolve_unanswered` records tasks
+    sent without a reply as FAIL(INTERRUPTED) after a manual check; nothing is resent.
     """
     out_dir = data.guard_output(out_dir)
     with data.private_files():
@@ -139,7 +128,7 @@ async def _run(config, tasks, *, load_note, library, clients, strategy, out_dir,
     run_json = out_dir / "run.json"
     if run_json.exists():
         if json.loads(run_json.read_text()) != json.loads(json.dumps(expected)):
-            fail("run.json 与本次配置或输入不一致 —— 换配置要另起运行号")
+            fail("run.json differs from this configuration or input; use a new run_id")
     else:
         run_json.write_text(json.dumps(expected, ensure_ascii=False, indent=1) + "\n")
         data.write_tasks(out_dir / "tasks.csv", tasks)
@@ -150,8 +139,8 @@ async def _run(config, tasks, *, load_note, library, clients, strategy, out_dir,
         events = Writer(out_dir / "events.jsonl")
         try:
             if unanswered and not resolve_unanswered:
-                fail(f"{len(unanswered)} 个任务已发出请求但没有终态,例如 "
-                     f"{sorted(unanswered)[:3]} —— 先核查服务记录")
+                fail(f"{len(unanswered)} tasks were sent without a final state; check the "
+                     "service logs, then rerun with --resolve-unanswered")
             for key in sorted(unanswered):
                 row = next(t for t in tasks if _key(t) == key)
                 results(_result(config, row, "FAIL", "INTERRUPTED", None))
@@ -205,8 +194,6 @@ async def _one(config, row, load_note, library, clients, strategy, events, crite
         final, reason, detail = "FAIL", "BUDGET", None
     except ContextExceeded:
         final, reason, detail = "FAIL", "CONTEXT", None
-    except ConfigBlocked:
-        raise
     return _result(config, row, final, reason, budget, detail)
 
 
@@ -218,7 +205,7 @@ def _result(config, row, final, reason, budget, detail=None):
 
 
 def export(config, tasks, done, path):
-    """predictions.csv:恰好覆盖清单,每键一行,顺序同清单。"""
+    """predictions.csv: exactly one row per task, in task-list order."""
     with open(path, "w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=PREDICTION_FIELDS)
         writer.writeheader()

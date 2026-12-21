@@ -1,4 +1,4 @@
-"""I2:只接受冻结格式的二元值。"""
+"""I2: only the frozen binary format is accepted."""
 
 import pytest
 
@@ -8,17 +8,17 @@ from evopheno.core import parse_label
 @pytest.mark.parametrize("text,want", [
     ('{"label": 0}', 0),
     ('{"label": 1}', 1),
-    ('```json\n{"label": 1}\n```', 1),          # 整段围栏是传输外壳
+    ('```json\n{"label": 1}\n```', 1),          # a whole-reply fence is transport packaging
     ('  {"label":0}\n', 0),
-    ('{"label": true}', None),                  # 布尔值
-    ('{"label": "1"}', None),                   # 字符串
-    ('{"label": 1.0}', None),                   # 值必须是整数
+    ('{"label": true}', None),                  # boolean
+    ('{"label": "1"}', None),                   # string
+    ('{"label": 1.0}', None),                   # must be an integer
     ('{"label": 0.5}', None),
     ('{"label": null}', None),
     ('{"label": "UNKNOWN"}', None),
-    ('{"label": 1, "reason": "x"}', None),      # 额外键
-    ('{"label": 1, "label": 0}', None),         # 重复字段
-    ('The answer is {"label": 1}', None),       # 解释文字
+    ('{"label": 1, "reason": "x"}', None),      # extra key
+    ('{"label": 1, "label": 0}', None),         # duplicate key
+    ('The answer is {"label": 1}', None),       # prose around it
     ('{"label": 1} because', None),
     ('Sure:\n```json\n{"label": 1}\n```', None),
     ('', None),

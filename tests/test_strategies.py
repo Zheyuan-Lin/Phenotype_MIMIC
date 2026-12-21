@@ -1,12 +1,11 @@
-"""AG1–AG3:默认 Agent、技能、独立复核。"""
+"""AG1-AG3: the agent loop, skills and B2 arbitration."""
 
 import json
 
 import pytest
 
 from conftest import FakeEndpoint, user_payload
-from evopheno.config import Review
-from evopheno.strategies import agent, with_review, zeroshot
+from evopheno.strategies import agent, zeroshot
 from evopheno.task import BudgetExhausted
 from test_client import run_task
 
@@ -64,41 +63,6 @@ def test_exhausted_tool_budget_lets_the_agent_still_submit():
     assert len(tools) == 3 and "exhausted" in tools[-1]["observation"]["error"]
 
 
-@pytest.mark.parametrize("initial,review,adjudication,rule,want,path", [
-    ("1", "1", None, "reviewer", 1, "agree"),
-    ("1", "0", None, "reviewer", 0, "reviewer"),          # 分歧改对或改错由评分决定
-    ("1", "0", "1", "adjudicate", 1, "adjudicate"),
-])
-def test_ag1_review_paths(initial, review, adjudication, rule, want, path):
-    def reply(body):
-        system = body["messages"][0]["content"]
-        if "independent reviewer" in system:
-            assert "labels" not in user_payload(body)          # 看不到初判
-            return f'{{"label": {review}}}'
-        if "disagreed" in system:
-            assert user_payload(body)["labels"] == [int(initial), int(review)]
-            return f'{{"label": {adjudication}}}'
-        return f'{{"label": {initial}}}'
-    roles = ("main", "reviewer", "adjudicator")
-    outcome, log, _ = run_task(with_review(zeroshot, Review(on_disagree=rule)),
-                               FakeEndpoint(reply), budget={**BIG, "model_requests": 3},
-                               roles=roles)
-    assert outcome.label == want and outcome.detail["path"] == path
-    steps = [e["step"] for e in log if e["kind"] == "sent"]
-    assert steps == ["Z", "review"] + (["adjudicate"] if rule == "adjudicate" else [])
-
-
-def test_review_failure_is_a_failure_not_a_fallback():
-    def reply(body):
-        if "independent reviewer" in body["messages"][0]["content"]:
-            return "unsure"
-        return '{"label": 1}'
-    outcome, _, _ = run_task(with_review(zeroshot, Review()), FakeEndpoint(reply),
-                             budget={**BIG, "model_requests": 2}, roles=("main", "reviewer"))
-    assert outcome.final_state == "FAIL" and outcome.reason == "REVIEW_FAILED"
-    assert outcome.detail["initial"] == 1
-
-
 def test_ag2_same_parent_is_identical_and_one_change_is_visible():
     def go():
         fake = scripted('{"action": "search_note", "args": {"queries": ["plan"]}}',
@@ -120,10 +84,10 @@ def test_ag3_tools_never_turn_a_miss_into_a_label():
     outcome, log, _ = run_task(agent, fake, budget=BIG, skills=("discover_evidence",))
     obs = [e for e in log if e["kind"] == "tool"][0]["observation"]
     assert obs["matched_lines"] == 0 and "label" not in obs
-    assert outcome.label == 1                      # 最终标签由模型独立决定
+    assert outcome.label == 1                      # the model still decides the label
 
 
-# ------------------------------------------------------------ B2 · 缓存意见仲裁
+# ------------------------------------------------------------ B2 arbitration
 
 from conftest import config                                          # noqa: E402
 from evopheno import DataError                                       # noqa: E402
@@ -178,7 +142,7 @@ def test_b2_unparseable_arbitration_fails():
 @pytest.mark.parametrize("over,needle", [
     ({}, "opinions"),
     ({"opinions": {"primary": "a"}}, "opinions"),
-    ({"opinions": {"primary": "a", "reviewer": "b"}, "skills": ["search_note"]}, "工具"),
+    ({"opinions": {"primary": "a", "reviewer": "b"}, "skills": ["search_note"]}, "no tools"),
     ({"opinions": {"primary": "a", "reviewer": "b"},
       "budget": {"model_requests": 2}}, "model_requests"),
 ])
@@ -187,7 +151,6 @@ def test_b2_config_validation(over, needle):
         config(strategy="arbitrate", **over)
 
 
-def test_opinions_only_for_arbitrate_and_absent_from_other_digests():
+def test_opinions_only_for_arbitrate():
     with pytest.raises(DataError, match="arbitrate"):
         config(opinions={"primary": "a", "reviewer": "b"})
-    assert "opinions" not in config().record()

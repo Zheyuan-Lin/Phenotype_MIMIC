@@ -1,15 +1,14 @@
-"""S10 定义核对的冻结条件集 —— criteria-v2。
+"""S10 criteria (criteria-v2): the three parts of each card, as whole field text.
 
-每张卡恰好三部分:Positive rule / Insufficient alone / Time window。条件集就是这三段
-**整段原文**,不切分、不改写、不加阈值:
+Each card has a positive rule, an insufficient-alone limit and a time window; each
+phenotype gets exactly those three, never split, rewritten or given thresholds:
 
-    <表型>.I  positive_rule       完整阳性规则;卡里的 and / or 原样保留,由模型读
-    <表型>.L  insufficient_alone  单独不足以证明阳性的线索;**不是否决,也不单独推出阴性**
-    <表型>.T  time_window         证据适用的时间范围
+    <phenotype>.I  positive_rule       the complete rule; and/or clauses stay for the model
+    <phenotype>.L  insufficient_alone  a clue that alone cannot prove the rule; not a veto
+    <phenotype>.T  time_window         which evidence is in scope
 
-为什么不切分:人工把一句规则拆成 ALL/ANY 的若干片段,逐字核对只能证明“片段出自
-卡”,证明不了“拆法对”—— 拆的时候会丢修饰语(PE 丢掉 active)、把局部限制写成全局
-排除。整段原文没有解释空间,也就不需要签核。程序也不复算阈值:阈值写在卡里,模型读。
+Splitting a rule by hand cannot be checked against the card (modifiers get dropped, local
+limits become global exclusions); whole fields leave nothing to interpret or sign off.
 """
 
 import hashlib
@@ -19,18 +18,18 @@ from ..core import PHENOTYPES, fail
 
 SCHEMA = "criteria-v2"
 
-#: kind → 卡字段。顺序即条件在输出里的顺序。
+# kind -> card field, in output order
 KINDS = {"positive_rule": "inclusion",
          "insufficient_alone": "exclusion",
          "time_window": "time_window"}
 _TAGS = {"positive_rule": "I", "insufficient_alone": "L", "time_window": "T"}
 
-#: 模型给每条条件挂的状态。`unresolved` 是默认值:没有证据 ≠ 不满足。
+# claim statuses; unresolved is the default: no evidence is not the same as not met
 CLAIM_STATUSES = ("met", "not_met", "unresolved")
 
 
 def derive(library):
-    """定义库 → 条件集对象。纯机械:每张卡三条,每条是对应字段的整段原文。"""
+    """Library -> criteria object: three whole-field criteria per card."""
     phenotypes = {}
     for phenotype in PHENOTYPES:
         card = library.read(phenotype)
@@ -41,41 +40,41 @@ def derive(library):
 
 
 def load(blob, library):
-    """条件集 × 定义库 → `{"schema", "digest", "phenotypes"}`,或 DataError。
+    """Criteria blob x library -> {"schema", "digest", "phenotypes"}, or DataError.
 
-    每个表型必须恰好 I/L/T 各一条,`text` 必须**等于**该卡对应字段的整段原文。
+    Exactly one I, L and T per phenotype, each equal to the full card field.
     """
     if not isinstance(blob, dict):
-        fail(f"条件集必须是对象,收到 {type(blob).__name__}")
+        fail(f"criteria must be an object, got {type(blob).__name__}")
     if blob.get("schema") != SCHEMA:
-        fail(f"条件集 schema 为 {blob.get('schema')!r},当前只认 {SCHEMA!r}")
+        fail(f"criteria schema is {blob.get('schema')!r}; only {SCHEMA!r} is accepted")
     entries = blob.get("phenotypes")
     if not isinstance(entries, dict):
-        fail("条件集缺 phenotypes 映射")
+        fail("criteria lack a phenotypes mapping")
     if set(entries) != set(PHENOTYPES):
-        fail(f"条件集的表型应为 16 项,缺 {sorted(set(PHENOTYPES) - set(entries))},"
-             f"多 {sorted(set(entries) - set(PHENOTYPES))}")
+        fail(f"criteria must cover the 16 phenotypes; missing "
+             f"{sorted(set(PHENOTYPES) - set(entries))}, extra {sorted(set(entries) - set(PHENOTYPES))}")
 
     out = {}
     for phenotype in PHENOTYPES:
         items = (entries[phenotype] or {}).get("criteria")
         if not isinstance(items, list):
-            fail(f"{phenotype} 缺 criteria 列表")
+            fail(f"{phenotype}: no criteria list")
         card = library.read(phenotype)
         kinds = [i.get("kind") if isinstance(i, dict) else None for i in items]
         if sorted(kinds, key=str) != sorted(KINDS):
-            fail(f"{phenotype} 应恰好各有一条 {sorted(KINDS)},收到 {kinds}")
+            fail(f"{phenotype}: needs exactly one of each {sorted(KINDS)}, got {kinds}")
         criteria = []
         for item in sorted(items, key=lambda i: list(KINDS).index(i["kind"])):
             if set(item) != {"id", "kind", "text"}:
-                fail(f"{phenotype} 的条件字段应为 id/kind/text,收到 {sorted(item)}")
+                fail(f"{phenotype}: criterion fields must be id/kind/text, got {sorted(item)}")
             want_id = f"{phenotype}.{_TAGS[item['kind']]}"
             if item["id"] != want_id:
-                fail(f"{phenotype} 的 {item['kind']} 条件 id 应为 {want_id}")
+                fail(f"{phenotype}: the {item['kind']} criterion id must be {want_id}")
             source = card[KINDS[item["kind"]]]
             if item["text"] != source:
-                fail(f"{item['id']} 的 text 与卡的 {KINDS[item['kind']]} 整段原文不等 —— "
-                     "条件只能是整段原文,不能切分或改写")
+                fail(f"{item['id']}: text is not the whole card field {KINDS[item['kind']]}; "
+                     "criteria cannot be split or rewritten")
             criteria.append(dict(item))
         out[phenotype] = {"criteria": criteria, "revision": card["revision"],
                           "card_sha256": card["sha256"]}
@@ -83,7 +82,7 @@ def load(blob, library):
 
 
 def digest(blob):
-    """条件集的版本摘要,只摘 `schema` 与 `phenotypes`。"""
+    """Version digest over schema and phenotypes only."""
     payload = json.dumps({"schema": blob.get("schema"),
                           "phenotypes": blob.get("phenotypes")},
                          sort_keys=True, separators=(",", ":"), ensure_ascii=False)

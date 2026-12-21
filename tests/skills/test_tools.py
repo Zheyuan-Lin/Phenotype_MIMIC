@@ -1,4 +1,4 @@
-"""S8–S10 技能函数 —— docs 04「三项临床技能候选」与 AG3。技能从不给标签。"""
+"""S8-S10 skill functions (AG3): skills never return a label."""
 
 import pytest
 
@@ -84,7 +84,7 @@ def test_s10_files_claims_without_deciding():
         {"criterion_id": "hfref.I", "status": "met", "lines": ["L0007"]}]}, criteria=HFREF)
     row = {r["criterion_id"]: r for r in out["criteria"]}
     assert row["hfref.I"]["status"] == "met" and row["hfref.I"]["lines"] == {"met": ["L0007"]}
-    assert row["hfref.L"]["status"] == "unresolved"             # 未认领 ≠ 不满足
+    assert row["hfref.L"]["status"] == "unresolved"             # unclaimed is not the same as not met
     assert row["hfref.L"]["kind"] == "insufficient_alone"
     assert "never decides the label" in out["note"]
     assert "label" not in out

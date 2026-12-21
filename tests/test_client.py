@@ -1,4 +1,4 @@
-"""I1、I3、I4:上下文、单次发送、路由与身份。"""
+"""I1, I3, I4: context, single send, route and identity."""
 
 import asyncio
 import json
@@ -25,7 +25,7 @@ def run_task(strategy, fake, *, budget=None, skills=(), roles=("main",), **clien
 
 
 def test_i1_context_boundary():
-    # 先量出实际首轮输入的计数,再把上限设在“恰好等于”与“超一 token”
+    # measure the real first-turn count, then set the limit exactly at it and one below
     sizes = []
 
     async def count(endpoint, body):
@@ -40,7 +40,7 @@ def test_i1_context_boundary():
     fake = FakeEndpoint()
     with pytest.raises(ContextExceeded):
         run_task(zeroshot, fake, context=exact - 1)
-    assert fake.bodies == []                      # 放不下就不发
+    assert fake.bodies == []                      # nothing is sent if it does not fit
 
 
 def test_i1_truncated_reply_is_not_a_negative():
@@ -53,7 +53,7 @@ def test_i3_zeroshot_sends_once_and_reports_errors_as_given():
     outcome, log, _ = run_task(zeroshot, fake)
     assert outcome.label == 1 and len(fake.bodies) == 1
 
-    # 首答不合法:不修复、不重发
+    # an invalid first answer is neither repaired nor resent
     fake = FakeEndpoint(lambda body: "I think yes")
     outcome, _, _ = run_task(zeroshot, fake)
     assert outcome.reason == "PARSE" and len(fake.bodies) == 1
@@ -66,18 +66,18 @@ def test_i3_zeroshot_sends_once_and_reports_errors_as_given():
 
 
 def test_i4_route_identity_and_usage():
-    with pytest.raises(ConfigBlocked, match="白名单"):
-        Endpoint(alias="oss120", model="m", base_url="http://evil.example/svc", api="chat",
+    with pytest.raises(ConfigBlocked, match="allowlist"):
+        Endpoint(alias="oss120", model="m", base_url="http://evil.example/svc",
                  allowed_hosts=("localhost",), context_tokens=1000)
-    with pytest.raises(ConfigBlocked, match="模型"):
+    with pytest.raises(ConfigBlocked, match="answered as"):
         run_task(zeroshot, FakeEndpoint(lambda body: {
             "model": "other", "usage": {}, "choices": [
                 {"message": {"content": '{"label": 0}'}, "finish_reason": "stop"}]}))
-    with pytest.raises(ConfigBlocked, match="模型"):
-        run_task(zeroshot, FakeEndpoint(lambda body: {     # 回包不报身份也不放行
+    with pytest.raises(ConfigBlocked, match="answered as"):
+        run_task(zeroshot, FakeEndpoint(lambda body: {     # a reply without identity is refused
             "choices": [{"message": {"content": '{"label": 0}'}, "finish_reason": "stop"}]}))
     redirect = urllib.error.HTTPError("http://localhost/svc", 307, "redirect", {}, None)
-    with pytest.raises(ConfigBlocked, match="重定向"):
+    with pytest.raises(ConfigBlocked, match="redirect"):
         run_task(zeroshot, FakeEndpoint(lambda body: redirect))
     unauthorized = urllib.error.HTTPError("http://localhost/svc", 401, "no", {}, None)
     with pytest.raises(ConfigBlocked):
@@ -90,16 +90,22 @@ def test_i4_route_identity_and_usage():
     assert reply["input_tokens"] is None and reply["output_tokens"] is None
 
 
+def test_server_error_is_reported_apart_from_timeout():
+    gateway = urllib.error.HTTPError("http://localhost/svc", 504, "gateway", {}, None)
+    outcome, _, _ = run_task(zeroshot, FakeEndpoint(lambda body: gateway))
+    assert outcome.label is None and outcome.reason == "SERVER_ERROR"
+
+
 def test_unknown_context_blocks_client():
     endpoint = Endpoint(alias="oss120", model="m", base_url="http://localhost/svc",
-                        api="chat", allowed_hosts=("localhost",))
+                        allowed_hosts=("localhost",))
     from evopheno.client import Client
-    with pytest.raises(ConfigBlocked, match="上下文"):
+    with pytest.raises(ConfigBlocked, match="context"):
         Client(endpoint)
 
 
 def test_context_exceeded_after_first_turn_is_task_local():
-    """首轮之后才超限 → 任务记 FAIL(CONTEXT),不阻断配置。"""
+    """Overflow after the first turn fails the task, not the configuration."""
     from evopheno.strategies import agent
     replies = iter(['{"action": "search_note", "args": {"queries": ["patient"]}}'] * 5)
     calls = []

@@ -1,4 +1,4 @@
-"""R1、R2、R3、D4、D5:派发、续跑、导出与隔离。"""
+"""R1-R3, D4, D5: dispatch, resume, export and isolation."""
 
 import asyncio
 import json
@@ -29,7 +29,7 @@ def go(base, tasks, library, fake, out, cfg=None, *, concurrency=4, **kw):
 
 
 def by_note(body):
-    """固定回复:看自己那份小结里的标记决定标签。"""
+    """Reply 1 only when its own note carries the d2 marker."""
     lines = user_payload(body)["note"]
     return '{"label": 1}' if any("MARK-d2" in l["text"] for l in lines) else '{"label": 0}'
 
@@ -48,7 +48,7 @@ def test_r1_serial_and_concurrent_agree_and_respect_limit(tmp_path, library):
     assert serial == parallel == {"0": 32, "1": 16}
     assert results(tmp_path / "s") == results(tmp_path / "p")
     assert 1 < c.peak_in_flight <= 3
-    # 无跨任务串文:每个请求只含自己那份小结
+    # no cross-task leakage: each request carries only its own note
     for body in fake.bodies:
         marks = {l["text"].split()[0] for l in user_payload(body)["note"] if "MARK-" in l["text"]}
         assert len(marks) == 1
@@ -70,8 +70,8 @@ def test_r3_export_is_exact_and_scorable(tmp_path, library):
 def test_r2_interrupt_before_send_resumes(tmp_path, library):
     base, tasks = prepare(tmp_path)
     out = tmp_path / "r"
-    go(base, tasks[:10], library, FakeEndpoint(), out)      # 先跑一部分
-    # 同一配置、同一清单才能续跑:这里换清单必须被拒
+    go(base, tasks[:10], library, FakeEndpoint(), out)      # run part of the list
+    # resuming needs the same config and task list; a different list is refused
     with pytest.raises(DataError, match="run.json"):
         go(base, tasks, library, FakeEndpoint(), out)
 
@@ -84,7 +84,7 @@ def test_r2_resume_paths(tmp_path, library):
     def crash_after(body):
         calls["n"] += 1
         if calls["n"] == 5:
-            raise KeyboardInterrupt            # 发出后未收到回复即中断
+            raise KeyboardInterrupt            # interrupted after sending, before the reply
         return '{"label": 0}'
 
     with pytest.raises(KeyboardInterrupt):
@@ -92,19 +92,19 @@ def test_r2_resume_paths(tmp_path, library):
     done = results(out)
     assert len(done) == 4 and not (out / ".lock").exists()
 
-    # 发出后无回执:先核查,不自动重发
+    # sent without a reply: stop for a check, never resend
     fake = FakeEndpoint()
-    with pytest.raises(DataError, match="核查"):
+    with pytest.raises(DataError, match="service logs"):
         go(base, tasks, library, fake, out)
     assert fake.bodies == []
 
-    # 按登记政策统一记 FAIL(INTERRUPTED),其余继续;已有终态的不再发送
+    # recorded as FAIL(INTERRUPTED); the rest continue; finished tasks are not resent
     counts, _ = go(base, tasks, library, fake, out, resolve_unanswered=True)
     assert counts == {"0": 47, "FAIL": 1} and len(fake.bodies) == 48 - 5
     rows = runner.read_jsonl(out / "results.jsonl")
     assert [r["reason"] for r in rows if r["final_state"] == "FAIL"] == ["INTERRUPTED"]
 
-    # 写入终态后再跑:全部跳过
+    # rerunning a finished run skips everything
     again = FakeEndpoint()
     go(base, tasks, library, again, out)
     assert again.bodies == []
@@ -121,10 +121,10 @@ def test_r2_changed_config_duplicate_and_half_line_are_refused(tmp_path, library
     blob = path.read_bytes()
     first = blob.split(b"\n")[0]
     path.write_bytes(blob + first + b"\n")
-    with pytest.raises(DataError, match="重复"):
+    with pytest.raises(DataError, match="two final states"):
         go(base, tasks, library, FakeEndpoint(), out)
     path.write_bytes(blob + b'{"doc_key": "d1"')
-    with pytest.raises(DataError, match="半行"):
+    with pytest.raises(DataError, match="half-written"):
         go(base, tasks, library, FakeEndpoint(), out)
 
 
@@ -133,7 +133,7 @@ def test_single_writer_lock(tmp_path, library):
     out = tmp_path / "r"
     out.mkdir()
     (out / ".lock").write_text("123")
-    with pytest.raises(DataError, match="写入者"):
+    with pytest.raises(DataError, match="one writer"):
         go(base, tasks, library, FakeEndpoint(), out)
 
 
@@ -151,7 +151,7 @@ def test_d4_hidden_labels_and_order_do_not_change_inputs(tmp_path, library):
     fake_a = FakeEndpoint(by_note)
     go(base, tasks, library, fake_a, tmp_path / "a", concurrency=1, workers=1)
 
-    # 置换隐藏标签与缺失位置,打乱任务顺序
+    # permute hidden labels and missing positions, shuffle task order
     base_b = write_root(tmp_path / "root_b", DOCS,
                         reference={("d3", "sle"): 1, ("d2", "hfref"): None})
     fake_b = FakeEndpoint(by_note)
@@ -185,25 +185,25 @@ def test_d5_no_reference_or_cross_task_content_reaches_the_model(tmp_path, libra
 
 
 def test_d6_test_split_requires_frozen_config():
-    with pytest.raises(DataError, match="冻结"):
+    with pytest.raises(DataError, match="freezing"):
         config(split="test")
     assert config(split="test", frozen=True).split == "test"
 
 
 def test_zeroshot_config_cannot_open_tools():
-    with pytest.raises(DataError, match="工具"):
+    with pytest.raises(DataError, match="no tools"):
         config(skills=["search_note"])
-    with pytest.raises(DataError, match="一次"):
+    with pytest.raises(DataError, match="at most one request"):
         config(budget={"model_requests": 2})
 
 
 def test_outputs_cannot_land_in_the_repo(tmp_path, library):
     from evopheno.data import REPO
     base, tasks = prepare(tmp_path)
-    with pytest.raises(DataError, match="仓库内"):
+    with pytest.raises(DataError, match="inside the repo"):
         go(base, tasks, library, FakeEndpoint(), REPO / "runs" / "leak")
     assert not (REPO / "runs" / "leak").exists()
-    with pytest.raises(DataError, match="仓库内"):
+    with pytest.raises(DataError, match="inside the repo"):
         scoring.write(REPO / "metrics.json", {}, split="build")
 
 
@@ -218,7 +218,7 @@ def test_run_outputs_are_owner_only(tmp_path, library):
 
 
 def test_a_note_that_does_not_fit_fails_only_its_own_tasks(tmp_path, library):
-    """超长小结记 FAIL(CONTEXT),其余任务照常完成,整轮不中止。"""
+    """A note that does not fit fails its own tasks; the run continues."""
     base, tasks = prepare(tmp_path)
 
     async def count(endpoint, body):
@@ -253,7 +253,7 @@ def test_arbitrate_records_opinions_and_refuses_a_changed_one(tmp_path, library)
             out_dir=tmp_path / "r", opinions=p)), c
 
     counts, c = once(prints)
-    assert counts == {"1": 48} and c.peak_in_flight == 0          # 全部一致,零请求
+    assert counts == {"1": 48} and c.peak_in_flight == 0          # all agree: no requests
     assert json.loads((tmp_path / "r" / "run.json").read_text())["opinions"] == prints
     changed = {**prints, "reviewer": {"predictions_sha256": "c"}}
     with pytest.raises(DataError, match="run.json"):

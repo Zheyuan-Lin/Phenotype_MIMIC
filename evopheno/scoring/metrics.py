@@ -1,12 +1,10 @@
-"""独立评分 —— docs 06「结果正确性与最小验收集」。
+"""Independent scorer: no agent code, no model requests.
 
-分母先锁定:S 来自独立任务清单,不是收到的行数。K = |S|,N = 参考明确为 0/1 的
-键数,A = 其中有合法二元预测的键数。FAIL 不进混淆表,只降低完整度;主表的
-Accuracy 只在 A = N 时给出。
+The denominator is fixed first: S comes from the task list, not from the rows received.
+K = |S|, N = keys with a 0/1 reference, A = those with a binary prediction. FAIL stays
+out of the confusion table and only lowers completeness; accuracy is given only when A = N.
 
-    load_predictions → join → score / paired / bootstrap
-
-本模块不依赖 Agent 侧任何代码,也不发任何模型请求(M5)。
+    load_predictions -> join -> score / paired / bootstrap
 """
 
 import csv
@@ -23,72 +21,72 @@ def ratio(num, den):
     return None if not den else num / den
 
 
-# ------------------------------------------------------------ 载入与对账
+# ------------------------------------------------------------ loading
 
 def load_predictions(path, tasks, *, split=None):
-    """读 predictions.csv 并对照独立清单核对全部键与原文哈希(D2、R3)。
+    """Read predictions.csv and check every key and note hash against the task list.
 
-    恰好六列;键唯一;键集等于 S(不取交集);哈希逐键一致。
+    Exactly six columns, unique keys, key set equal to S (no intersection), matching hashes.
     """
     with open(path, newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         if tuple(reader.fieldnames or ()) != PREDICTION_FIELDS:
-            fail(f"{path} 的列应为 {PREDICTION_FIELDS},收到 {reader.fieldnames}")
+            fail(f"{path}: columns must be {PREDICTION_FIELDS}, got {reader.fieldnames}")
         rows = list(reader)
     expected = {(t["doc_key"], t["phenotype"]): t["note_sha256"] for t in tasks}
     out, runs = {}, set()
     for row in rows:
         key = (row["doc_key"], row["phenotype"])
         if key in out:
-            fail(f"预测重复键 {key}")
+            fail(f"duplicate prediction key {key}")
         if key not in expected:
-            fail(f"预测含清单外的键 {key}")
+            fail(f"prediction key outside the task list: {key}")
         if row["note_sha256"] != expected[key]:
-            fail(f"{key} 的原文哈希与清单不符")
+            fail(f"{key}: note hash does not match the task list")
         if row["final_state"] not in FINAL_STATES:
-            fail(f"{key} 的终态非法:{row['final_state']!r}")
+            fail(f"{key}: invalid final state {row['final_state']!r}")
         if split and row["split"] != split:
-            fail(f"{key} 的分区是 {row['split']!r},应为 {split!r}")
+            fail(f"{key}: split is {row['split']!r}, expected {split!r}")
         out[key] = row["final_state"]
         runs.add(row["run_id"])
     missing = sorted(set(expected) - set(out))
     if missing:
-        fail(f"预测缺 {len(missing)} 个键,例如 {missing[:3]} —— 不取交集")
+        fail(f"predictions are missing {len(missing)} keys; no intersection is taken")
     if len(runs) != 1:
-        fail(f"一份预测应只有一个 run_id,收到 {sorted(runs)}")
+        fail(f"one predictions file must have one run_id, got {sorted(runs)}")
     return out
 
 
 def join(keys, predictions, reference, patient_of):
-    """→ [{doc_key, phenotype, patient, gold, pred}],按键排序。
+    """-> [{doc_key, phenotype, patient, gold, pred}], sorted by key.
 
-    `reference` 必须覆盖全部键(显式 None 合法);`patient_of` 覆盖全部小结。
+    `reference` covers every key (explicit None allowed); `patient_of` covers every note.
     """
     rows = []
     for key in sorted(keys):
         if key not in reference:
-            fail(f"参考缺键 {key}")
+            fail(f"reference lacks key {key}")
         if key[0] not in patient_of:
-            fail(f"{key[0]} 没有患者映射")
+            fail(f"{key[0]} has no patient mapping")
         gold = reference[key]
         if gold not in (0, 1, None) or isinstance(gold, bool):
-            fail(f"{key} 的参考值非法:{gold!r}")
+            fail(f"{key}: invalid reference value {gold!r}")
         rows.append({"doc_key": key[0], "phenotype": key[1],
                      "patient": patient_of[key[0]], "gold": gold,
                      "pred": predictions[key]})
     return rows
 
 
-# ------------------------------------------------------------ 单组指标
+# ------------------------------------------------------------ single-run metrics
 
 def f1_of(tp, fp, fn):
-    """真实与预测均无阳性时不可估(None),不悄悄当 0 或删除(M2)。"""
+    """Undefined (None) when neither reference nor prediction has a positive."""
     den = 2 * tp + fp + fn
     return (None, "no_positives") if den == 0 else (2 * tp / den, None)
 
 
 def confusion(rows, pred="pred"):
-    """→ {phenotype: [tp, fp, tn, fn]},只计参考有效且预测为二元的键。"""
+    """-> {phenotype: [tp, fp, tn, fn]} over keys with a valid reference and a binary prediction."""
     out = {}
     for r in rows:
         cell = out.setdefault(r["phenotype"], [0, 0, 0, 0])
@@ -100,7 +98,7 @@ def confusion(rows, pred="pred"):
 
 
 def macro(conf, scope):
-    """16 个 F1 等权平均。任一项不可估则 macro 为 None,并列出不可估项。"""
+    """Unweighted mean of the 16 F1s; None if any is undefined, listing the undefined ones."""
     f1s = {p: f1_of(conf[p][0], conf[p][1], conf[p][3])[0] for p in scope}
     undefined = sorted(p for p, v in f1s.items() if v is None)
     defined = [v for v in f1s.values() if v is not None]
@@ -147,7 +145,7 @@ def score(rows, scope=PHENOTYPES, pred="pred"):
             **macro(conf, scope), "by_phenotype": per}
 
 
-# ------------------------------------------------------------ 配对比较
+# ------------------------------------------------------------ paired comparison
 
 def _status(pred, gold):
     if pred == "FAIL":
@@ -156,7 +154,7 @@ def _status(pred, gold):
 
 
 def paired(rows, scope=PHENOTYPES, base="baseline", cand="candidate"):
-    """同键配对。纠正 = 错→对,改坏 = 对→错;技术失败的转移单列,不计入纠正。"""
+    """Same-key pairing: correction = wrong->right, regression = right->wrong; FAIL moves apart."""
     sb, sc = score(rows, scope, base), score(rows, scope, cand)
     transitions = {}
     for r in rows:
@@ -168,7 +166,7 @@ def paired(rows, scope=PHENOTYPES, base="baseline", cand="candidate"):
     regressions = transitions.get("right->wrong", 0)
     net = corrections - regressions
     if sb["complete"] and sc["complete"] and net != sc["correct"] - sb["correct"]:
-        fail("净纠错与正确数之差不一致 —— 配对键有误")
+        fail("net corrections disagree with the change in correct count; pairing is wrong")
 
     def delta(x, y):
         return None if x is None or y is None else 100 * (y - x)
@@ -189,10 +187,10 @@ def join_pair(keys, base_preds, cand_preds, reference, patient_of):
     return rows
 
 
-# ------------------------------------------------------------ 患者级 bootstrap
+# ------------------------------------------------------------ patient-level bootstrap
 
 def _cells(rows, scope, pred):
-    """患者 → 表型 → [tp, fp, tn, fn]。"""
+    """patient -> phenotype -> [tp, fp, tn, fn]."""
     index = {p: i for i, p in enumerate(scope)}
     out = {}
     for r in rows:
@@ -205,7 +203,7 @@ def _cells(rows, scope, pred):
 
 
 def weighted(cells_by_patient, weights, scope):
-    """按患者重抽权重合并混淆表。一名患者被抽中两次,其全部住院与表型各计两次。"""
+    """Merge confusion tables by resampled patient weights; a patient drawn twice counts twice."""
     total = [[0, 0, 0, 0] for _ in scope]
     for patient, w in weights.items():
         for i, cell in enumerate(cells_by_patient[patient]):
@@ -215,7 +213,7 @@ def weighted(cells_by_patient, weights, scope):
 
 
 def _macro_batch(totals):
-    """totals: [draws, phenotypes, 4] → 每次抽样的 Macro-F1;任一项不可估即 NaN。"""
+    """totals: [draws, phenotypes, 4] -> Macro-F1 per draw; NaN if any phenotype is undefined."""
     tp, fp, fn = totals[..., 0], totals[..., 1], totals[..., 3]
     den = 2 * tp + fp + fn
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -225,10 +223,10 @@ def _macro_batch(totals):
 
 def bootstrap(rows, scope=PHENOTYPES, *, draws=10_000, seed=20261219,
               base="baseline", cand="candidate", chunk=500):
-    """10,000 次患者级配对 bootstrap 的 Macro-F1 差值(百分点)。
+    """Paired patient-level bootstrap of the Macro-F1 difference, in percentage points.
 
-    两组共用同一次抽样权重。不可估的抽样不补抽、不填零,只计数;有不可估时区间
-    标为条件性。
+    Both runs share each draw's weights. Undefined draws are counted, not redrawn or
+    zero-filled; the interval is marked conditional when any occur.
     """
     cb, cc = _cells(rows, scope, base), _cells(rows, scope, cand)
     patients = sorted(cb)

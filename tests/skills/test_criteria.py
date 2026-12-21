@@ -1,4 +1,4 @@
-"""S10 条件集 criteria-v2:每卡 I/L/T 各一条,text 等于卡字段整段原文。"""
+"""S10 criteria-v2: one I, L and T per card, each the whole card field."""
 
 import copy
 
@@ -31,7 +31,7 @@ def test_derive_gives_three_whole_fields_per_card_and_loads():
     items = loaded["phenotypes"]["diabetes_type_2"]["criteria"]
     assert [c["id"] for c in items] == ["diabetes_type_2.I", "diabetes_type_2.L",
                                         "diabetes_type_2.T"]
-    # 复合规则(A and (B or C))整段保留为一条,不被拆开
+    # a composite rule, A and (B or C), stays one criterion
     assert items[0] == {"id": "diabetes_type_2.I", "kind": "positive_rule",
                         "text": T2D_RULE}
     assert sum(len(v["criteria"]) for v in loaded["phenotypes"].values()) == 48
@@ -44,12 +44,12 @@ def _tamper(fn):
 
 
 @pytest.mark.parametrize("mutate,needle", [
-    (lambda c: c[0].update(text=c[0]["text"][:40]), "整段原文"),      # 切一半
-    (lambda c: c[0].update(text=c[0]["text"] + " BMI > 30."), "整段原文"),
-    (lambda c: c.pop(1), "恰好"),                                     # 少一条 L
-    (lambda c: c.append(copy.deepcopy(c[0])), "恰好"),                # 两条 I
-    (lambda c: c[1].update(kind="hard_exclusion"), "恰好"),
-    (lambda c: c[0].update(threshold={"op": ">", "value": 40}), "字段"),
+    (lambda c: c[0].update(text=c[0]["text"][:40]), "whole card field"),      # cut in half
+    (lambda c: c[0].update(text=c[0]["text"] + " BMI > 30."), "whole card field"),
+    (lambda c: c.pop(1), "exactly one"),                              # no L
+    (lambda c: c.append(copy.deepcopy(c[0])), "exactly one"),         # two I
+    (lambda c: c[1].update(kind="hard_exclusion"), "exactly one"),
+    (lambda c: c[0].update(threshold={"op": ">", "value": 40}), "fields"),
     (lambda c: c[0].update(id="hfpef.I1"), "id"),
 ])
 def test_any_reinterpretation_is_refused(mutate, needle):
