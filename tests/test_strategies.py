@@ -1,6 +1,7 @@
 """AG1-AG3: the agent loop, skills and B2 arbitration."""
 
 import json
+import urllib.error
 
 import pytest
 
@@ -154,3 +155,21 @@ def test_b2_config_validation(over, needle):
 def test_opinions_only_for_arbitrate():
     with pytest.raises(DataError, match="arbitrate"):
         config(opinions={"primary": "a", "reviewer": "b"})
+
+
+def test_a_model_error_mid_loop_fails_the_task():
+    def reply(body):
+        if len(body["messages"]) == 2:
+            return '{"action": "search_note", "args": {"queries": ["patient"]}}'
+        return urllib.error.HTTPError("http://localhost/svc", 504, "gateway", {}, None)
+    outcome, log, _ = run_task(agent, FakeEndpoint(reply), budget=BIG, skills=("search_note",))
+    assert outcome.label is None and outcome.reason == "SERVER_ERROR"
+
+
+def test_a_bad_tool_call_is_an_observation_and_costs_a_step():
+    fake = scripted('{"action": "search_note", "args": {"queries": []}}',
+                    '{"action": "submit", "args": {"label": 0}}')
+    outcome, log, ctx = run_task(agent, fake, budget=BIG, skills=("search_note",))
+    tool = [e for e in log if e["kind"] == "tool"][0]
+    assert "non-empty" in tool["observation"]["error"]
+    assert outcome.label == 0 and ctx.budget.used["tool_steps"] == 1

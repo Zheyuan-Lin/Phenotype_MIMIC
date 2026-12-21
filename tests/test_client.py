@@ -148,3 +148,52 @@ def test_count_failure_is_not_logged_as_sent():
     assert outcome.reason == "COUNT_FAILED" and fake.bodies == []
     assert [e["kind"] for e in log] == ["not_sent"]          # never "sent"
     assert ctx.budget.used["model_requests"] == 0
+
+
+def test_llamacpp_token_count_maps_failures(monkeypatch):
+    from evopheno import client as client_module
+    from evopheno.client import CountFailed, llamacpp_token_count
+    endpoint = Endpoint(alias="gemma31", model="m", base_url="http://localhost/svc",
+                        allowed_hosts=("localhost",), context_tokens=1000)
+    body = {"messages": [{"role": "user", "content": "x"}]}
+
+    def serve(answers):
+        it = iter(answers)
+
+        def post(url, payload, timeout):
+            out = next(it)
+            if isinstance(out, BaseException):
+                raise out
+            return out
+        monkeypatch.setattr(client_module, "_post", post)
+
+    serve([{"prompt": "rendered"}, {"tokens": [1, 2, 3]}])
+    assert asyncio.run(llamacpp_token_count(endpoint, body)) == 3
+    for failure in (urllib.error.HTTPError("u", 502, "gateway", {}, None),
+                    urllib.error.URLError("timeout"), ValueError("not json")):
+        serve([failure])
+        with pytest.raises(CountFailed):
+            asyncio.run(llamacpp_token_count(endpoint, body))
+    serve([{"prompt": "rendered"}, {"no": "tokens"}])
+    with pytest.raises(CountFailed):
+        asyncio.run(llamacpp_token_count(endpoint, body))
+    serve([urllib.error.HTTPError("u", 404, "missing", {}, None)])
+    with pytest.raises(ConfigBlocked):
+        asyncio.run(llamacpp_token_count(endpoint, body))
+
+
+def test_endpoint_from_env(monkeypatch):
+    from evopheno.client import endpoint_from_env
+    monkeypatch.setenv("EVO_ALLOWED_HOSTS", "localhost")
+    monkeypatch.delenv("EVO_GEMMA31_MODEL", raising=False)
+    with pytest.raises(ConfigBlocked, match="not set"):
+        endpoint_from_env("gemma31")
+    monkeypatch.setenv("EVO_GEMMA31_MODEL", "m")
+    monkeypatch.setenv("EVO_GEMMA31_ROUTE", "http://localhost/gemma4")
+    monkeypatch.setenv("EVO_GEMMA31_CONTEXT", "CHANGE-ME")
+    with pytest.raises(ConfigBlocked, match="integer"):
+        endpoint_from_env("gemma31")
+    monkeypatch.setenv("EVO_GEMMA31_CONTEXT", "32768")
+    endpoint = endpoint_from_env("gemma31")
+    assert endpoint.context_tokens == 32768
+    assert endpoint.url == "http://localhost/gemma4/v1/chat/completions"

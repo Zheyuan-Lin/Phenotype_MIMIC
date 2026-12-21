@@ -39,7 +39,7 @@ def note_for(doc_key):
 
 
 def write_root(base, docs, *, reference=None, index=()):
-    """docs: [(doc_key, patient_key, split)]。reference: {(doc, ph): 0|1|None}。"""
+    """docs: [(doc_key, patient_key, split)]; reference: {(doc, phenotype): 0 | 1 | None}."""
     for sub in ("controlled", "raw/notes", "sealed", "derived"):
         (base / sub).mkdir(parents=True, exist_ok=True)
     with open(base / "controlled" / "split.csv", "w", newline="") as fh:

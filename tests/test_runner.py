@@ -317,3 +317,32 @@ def test_changed_tool_descriptions_refuse_a_resume(tmp_path, library, monkeypatc
     monkeypatch.setitem(tools.TOOLS, "search_note", changed)
     with pytest.raises(DataError, match="run.json"):
         go(base, tasks[:4], library, submit, tmp_path / "r", cfg)
+
+
+def test_telemetry_counts_tool_errors_and_s10_claims(tmp_path):
+    out = tmp_path / "r"
+    out.mkdir()
+    row = {"doc_key": "d1", "phenotype": "hfref"}
+    s10 = {"criteria": [{"kind": "positive_rule", "status": "met", "conflict": False},
+                        {"kind": "time_window", "status": "unresolved", "conflict": True}]}
+    events = [{**row, "kind": "tool", "tool": "search_note", "observation": {"error": "x"}},
+              {**row, "kind": "tool", "tool": "verify_criteria", "observation": s10},
+              {**row, "kind": "not_sent", "first_turn": False}]
+    (out / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    (out / "results.jsonl").write_text(json.dumps(
+        {**row, "final_state": "0", "reason": None, "detail": {"turns": 3}}) + "\n")
+    usage = scoring.tool_usage(out)
+    assert usage["errors_by_name"] == {"search_note": 1}
+    assert usage["s10_claims"] == {"positive_rule:met": 1, "time_window:unresolved": 1,
+                                   "conflict": 1}
+    cost = scoring.cost(out)
+    assert cost["tool_errors_by_name"] == {"search_note": 1}
+    assert cost["not_sent_later_turn"] == 1 and cost["not_sent_first_turn"] == 0
+
+
+def test_log_scoring_appends_and_counts_by_split(tmp_path):
+    (tmp_path / "controlled").mkdir()
+    assert scoring.log_scoring(tmp_path, {"split": "build"}) == 0
+    assert scoring.log_scoring(tmp_path, {"split": "build"}) == 1
+    assert scoring.log_scoring(tmp_path, {"split": "val"}) == 0
+    assert oct((tmp_path / "controlled" / "scoring_log.jsonl").stat().st_mode)[-3:] == "600"

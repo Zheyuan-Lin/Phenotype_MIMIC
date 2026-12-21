@@ -53,6 +53,9 @@ def cost(run_dir):
             "tool_calls": sum(e["kind"] == "tool" for e in events),
             "tool_calls_by_name": dict(collections.Counter(
                 e["tool"] for e in events if e["kind"] == "tool")),
+            "tool_errors_by_name": dict(collections.Counter(
+                e["tool"] for e in events
+                if e["kind"] == "tool" and "error" in (e.get("observation") or {}))),
             "requests_by_role": by_role,
             "task_latency_ms_median": statistics.median(per_task.values()) if per_task else None,
             "task_latency_ms_p95": _pct(per_task.values(), 0.95),

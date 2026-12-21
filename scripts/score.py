@@ -52,6 +52,9 @@ def main():
         result = {"run": meta["config"]["run_id"], **scoring.score(rows),
                   "fail_reasons": scoring.fail_reasons(args.run),
                   "cost": scoring.cost(args.run)}
+        if meta["config"]["skills"]:
+            # agent runs carry their skill telemetry even without a parent to pair with
+            result["tools"] = scoring.tool_usage(args.run)
     else:
         cmeta, ctasks = load_run(args.candidate)
         if [dict(t) for t in ctasks] != [dict(t) for t in tasks]:
