@@ -41,9 +41,14 @@ def main():
     args = ap.parse_args()
 
     base = data.root()
+    data.guard_output(pathlib.Path(args.out).expanduser().resolve().parent)
     meta, tasks = load_run(args.run)
     split = meta["config"]["split"]
     keys, reference, patient_of = data.scoring_inputs(base, tasks, split)
+    # log the read as soon as it happens, so a later failure cannot leave it unrecorded
+    prior = scoring.log_scoring(base, {
+        "split": split, "run": meta["config"]["run_id"], "candidate": args.candidate,
+        "out": str(pathlib.Path(args.out).resolve()), "feedback": args.feedback})
     preds = scoring.load_predictions(pathlib.Path(args.run) / "predictions.csv", tasks,
                                      split=split)
 
@@ -70,9 +75,6 @@ def main():
                   "cost": {"baseline": scoring.cost(args.run),
                            "candidate": scoring.cost(args.candidate)}}
     scoring.write(args.out, result, split=split, rows=rows if args.feedback else None)
-    prior = scoring.log_scoring(base, {
-        "split": split, "run": meta["config"]["run_id"], "candidate": args.candidate,
-        "out": str(pathlib.Path(args.out).resolve()), "feedback": args.feedback})
     print("wrote", args.out)
     if split == "test":
         print(f"note: Test has now been scored {prior + 1} times (controlled/scoring_log.jsonl)")

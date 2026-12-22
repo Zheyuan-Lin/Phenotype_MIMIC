@@ -96,3 +96,12 @@ def test_b2_opinions_load_by_run_id_and_are_fingerprinted(runs, library):
     assert prints["primary"]["run_id"] == "A" and len(prints["reviewer"]["predictions_sha256"]) == 64
     with pytest.raises(DataError, match="tasks_sha256"):
         run_script.load_opinions(cfg, tasks[:-1], library, out)
+
+
+def test_score_creates_its_output_directory_and_logs_before_writing(runs):
+    base, _, out = runs
+    done = script("score.py", "--run", out / "A", "--candidate", out / "B",
+                  "--out", out / "new" / "dir" / "p.json", base=base)
+    assert done.returncode == 0, done.stderr
+    assert (out / "new" / "dir" / "p.json").exists()
+    assert len((base / "controlled" / "scoring_log.jsonl").read_text().splitlines()) == 1

@@ -58,6 +58,14 @@ def load_runs(specs):
     return split, tasks, dirs, preds
 
 
+def inputs(args, base, tasks, split):
+    """Read the reference and log the read immediately."""
+    out = data.scoring_inputs(base, tasks, split)
+    scoring.log_scoring(base, {"split": split, "analysis": args.cmd,
+                               "out": str(pathlib.Path(args.out).resolve())})
+    return out
+
+
 def _write_predictions(path, run_id, split, tasks, preds):
     old = os.umask(0o077)
     try:
@@ -75,7 +83,7 @@ def _write_predictions(path, run_id, split, tasks, preds):
 
 def complement(args, base):
     split, tasks, _, preds = load_runs(args.run)
-    keys, reference, _ = data.scoring_inputs(base, tasks, split)
+    keys, reference, _ = inputs(args, base, tasks, split)
     pairs = {f"{a}->{b}": ensemble.complementarity(preds[a], preds[b], reference)
              for a, b in itertools.permutations(preds, 2)}
     return split, {"runs": list(preds), "pairs": pairs,
@@ -88,7 +96,7 @@ def vote(args, base):
     split, tasks, _, preds = load_runs(args.run)
     if args.baseline not in preds:
         fail(f"--baseline {args.baseline!r} is not among --run")
-    keys, reference, patient_of = data.scoring_inputs(base, tasks, split)
+    keys, reference, patient_of = inputs(args, base, tasks, split)
     voted = ensemble.majority(preds)
     out = pathlib.Path(args.out)
     _write_predictions(out.with_name(f"{args.name}.predictions.csv"), args.name, split,
@@ -101,7 +109,7 @@ def vote(args, base):
 
 def skills(args, base):
     split, tasks, dirs, preds = load_runs([f"parent={args.parent}", f"run={args.run}"])
-    keys, reference, patient_of = data.scoring_inputs(base, tasks, split)
+    keys, reference, patient_of = inputs(args, base, tasks, split)
     rows = scoring.join_pair(keys, preds["parent"], preds["run"], reference, patient_of)
     used = report.tasks_using(dirs["run"])
     split_rows = {"used_advanced": [r for r in rows if (r["doc_key"], r["phenotype"]) in used],
@@ -150,8 +158,6 @@ def main():
     split, result = {"complement": complement, "vote": vote, "skills": skills}[args.cmd](
         args, base)
     scoring.write(args.out, result, split=split)
-    scoring.log_scoring(base, {"split": split, "analysis": args.cmd,
-                               "out": str(pathlib.Path(args.out).resolve())})
     print("wrote", args.out)
     return 0
 
