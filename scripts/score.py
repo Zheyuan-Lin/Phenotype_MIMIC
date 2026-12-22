@@ -29,6 +29,11 @@ def load_run(run_dir):
     return meta, tasks
 
 
+def served(meta):
+    return {role: (e.get("model"), e.get("context_tokens"))
+            for role, e in (meta.get("endpoints") or {}).items()}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -69,8 +74,12 @@ def main():
         rows = scoring.join_pair(keys, preds, cpreds, reference, patient_of)
         # what differs besides the intended change; a card or model difference means the
         # pair is not a controlled comparison and is reported as preliminary
-        differences = sorted(f for f in ("cards", "prompts", "tools", "criteria", "endpoints")
+        differences = sorted(f for f in ("cards", "prompts", "tools", "criteria")
                              if meta.get(f) != cmeta.get(f))
+        # endpoints are compared by what was served (model, context); older run.json files
+        # carry extra fingerprint fields that do not change the request
+        if served(meta) != served(cmeta):
+            differences = sorted(differences + ["endpoints"])
         result = {"scope": scope, "differences": differences,
                   "controlled": not {"cards", "endpoints"} & set(differences),
                   "baseline_run": meta["config"]["run_id"],

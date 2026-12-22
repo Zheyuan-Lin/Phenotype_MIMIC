@@ -172,3 +172,19 @@ def test_a_subset_must_hold_every_note_of_its_patients(tmp_path):
     whole_p2 = [t for t in tasks if t["doc_key"] == "d3"]
     *_, scope = data.scoring_inputs(base, whole_p2, "build")
     assert scope["full_split"] is False and scope["patients"] == 1
+
+
+def test_endpoint_differences_are_judged_by_model_and_context_only(runs):
+    base, _, out = runs
+    meta = json.loads((out / "B" / "run.json").read_text())
+    meta["endpoints"]["main"]["template"] = "chat.v3"          # an older fingerprint field
+    (out / "B" / "run.json").write_text(json.dumps(meta))
+    script("score.py", "--run", out / "A", "--candidate", out / "B", "--out", out / "p.json",
+           base=base)
+    assert json.loads((out / "p.json").read_text())["differences"] == []
+    meta["endpoints"]["main"]["model"] = "another-model"
+    (out / "B" / "run.json").write_text(json.dumps(meta))
+    script("score.py", "--run", out / "A", "--candidate", out / "B", "--out", out / "p.json",
+           base=base)
+    paired = json.loads((out / "p.json").read_text())
+    assert paired["differences"] == ["endpoints"] and paired["controlled"] is False
