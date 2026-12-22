@@ -65,7 +65,6 @@ env/
 /controlled/
 /sealed/
 mimic-controlled/
-legacy-copy-*/
 
 # ============================================================
 # Third line: no csv at the repo root (discharge.csv once landed there and

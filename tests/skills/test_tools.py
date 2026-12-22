@@ -1,4 +1,4 @@
-"""S8-S10 skill functions (AG3): skills never return a label."""
+"""Skill functions: skills never return a label."""
 
 import pytest
 
@@ -125,3 +125,27 @@ def test_search_terms_are_limited_in_number_and_length():
         run("search_note", {"queries": ["a"] * 13})
     with pytest.raises(DataError, match="60 characters"):
         run("search_note", {"queries": ["x" * 61]})
+
+
+@pytest.mark.parametrize("tool,arg", [("search_note", "queries"), ("discover_evidence", "concepts")])
+@pytest.mark.parametrize("bad", [[1], [None], [""], [["nested"]], [{"a": 1}]])
+def test_non_string_terms_are_refused_not_crashing(tool, arg, bad):
+    with pytest.raises(DataError, match="non-empty string"):
+        run(tool, {arg: bad})
+
+
+GARBAGE = [{}, {"queries": 5}, {"concepts": [1, 2]}, {"anchor": ["L1"], "radius": "2"},
+           {"anchor": None}, {"items": [1]}, {"items": [{"line": 1}]},
+           {"claims": [{"criterion_id": "hfref.I", "status": "met", "lines": [{"x": 1}]}]},
+           {"claims": "met"}, {"radius": True, "anchor": "L0001"}]
+
+
+@pytest.mark.parametrize("name", sorted(TOOLS))
+@pytest.mark.parametrize("args", GARBAGE)
+def test_any_bad_arguments_become_an_observation(name, args):
+    from evopheno.task import Budget, Context
+    ctx = Context(task(HFREF), {}, Budget({"model_requests": 1, "tool_steps": 1,
+                                           "input_tokens": 1, "output_tokens": 1}),
+                  lambda event: None, skills=tuple(TOOLS))
+    observation = ctx.tool(name, args, step="t")
+    assert isinstance(observation, dict) and "label" not in observation

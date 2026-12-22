@@ -1,4 +1,4 @@
-"""AG1-AG3: the agent loop, skills and B2 arbitration."""
+"""Strategies: zero-shot, the agent loop and B2 arbitration."""
 
 import json
 import urllib.error
@@ -6,7 +6,7 @@ import urllib.error
 import pytest
 
 from conftest import FakeEndpoint, user_payload
-from evopheno.strategies import agent, zeroshot
+from evopheno.strategies import agent
 from evopheno.task import BudgetExhausted
 from test_client import run_task
 
@@ -18,14 +18,14 @@ def scripted(*replies):
     return FakeEndpoint(lambda body: next(it))
 
 
-def test_ag1_direct_submit():
+def test_direct_submit():
     fake = scripted('{"action": "submit", "args": {"label": 1}}')
     outcome, log, _ = run_task(agent, fake, budget=BIG, skills=("search_note",))
     assert outcome.label == 1 and len(fake.bodies) == 1
     assert sum(e["kind"] == "sent" for e in log) == 1
 
 
-def test_ag1_tool_then_submit_logs_every_request():
+def test_tool_then_submit_logs_every_request():
     fake = scripted('{"action": "search_note", "args": {"queries": ["patient"]}}',
                     '{"action": "submit", "args": {"label": 0}}')
     outcome, log, ctx = run_task(agent, fake, budget=BIG, skills=("search_note",))
@@ -37,7 +37,7 @@ def test_ag1_tool_then_submit_logs_every_request():
     assert obs["matched_lines"] >= 1
 
 
-def test_ag1_bad_format_costs_a_turn_and_budget_ends_in_fail():
+def test_bad_format_costs_a_turn_and_budget_ends_in_fail():
     fake = scripted('{"label": 1}', "nope", '{"action":"submit","args":{"label":"1"}}')
     with pytest.raises(BudgetExhausted):
         run_task(agent, fake, budget={**BIG, "model_requests": 3})
@@ -64,7 +64,7 @@ def test_exhausted_tool_budget_lets_the_agent_still_submit():
     assert len(tools) == 3 and "exhausted" in tools[-1]["observation"]["error"]
 
 
-def test_ag2_same_parent_is_identical_and_one_change_is_visible():
+def test_same_script_gives_identical_requests_and_outcomes():
     def go():
         fake = scripted('{"action": "search_note", "args": {"queries": ["plan"]}}',
                         '{"action": "submit", "args": {"label": 0}}')
@@ -73,13 +73,8 @@ def test_ag2_same_parent_is_identical_and_one_change_is_visible():
     a, b = go(), go()
     assert a[0] == b[0] and a[1] == b[1]
 
-    from evopheno import prompts
-    before = prompts.system("agent")
-    after = prompts.system("agent", "Check medication lists before submitting.")
-    assert after.startswith(before) and after != before
 
-
-def test_ag3_tools_never_turn_a_miss_into_a_label():
+def test_tools_never_turn_a_miss_into_a_label():
     fake = scripted('{"action": "discover_evidence", "args": {"concepts": ["LVEF"]}}',
                     '{"action": "submit", "args": {"label": 1}}')
     outcome, log, _ = run_task(agent, fake, budget=BIG, skills=("discover_evidence",))

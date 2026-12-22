@@ -17,7 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
 def script(name, *args, base):
-    env = {**os.environ, "E01_DATA_ROOT": str(base)}
+    env = {**os.environ, "EVOPHENO_DATA_ROOT": str(base)}
     return subprocess.run([sys.executable, str(ROOT / "scripts" / name), *map(str, args)],
                           env=env, capture_output=True, text=True)
 
@@ -105,3 +105,70 @@ def test_score_creates_its_output_directory_and_logs_before_writing(runs):
     assert done.returncode == 0, done.stderr
     assert (out / "new" / "dir" / "p.json").exists()
     assert len((base / "controlled" / "scoring_log.jsonl").read_text().splitlines()) == 1
+
+
+def test_an_agent_run_uses_every_skill_end_to_end(tmp_path, library):
+    from evopheno.skills import criteria
+    from evopheno.skills.tools import TOOLS
+    base, tasks = prepare(tmp_path)
+    loaded = criteria.load(criteria.derive(library), library)
+    steps = ['{"action": "search_note", "args": {"queries": ["patient"]}}',
+             '{"action": "read_context", "args": {"anchor": "L0002", "radius": 1}}',
+             '{"action": "discover_evidence", "args": {"concepts": ["patient"]}}',
+             '{"action": "analyze_events", "args": {"items": [{"line": "L0002", "event": "seen",'
+             ' "subject": "patient", "temporality": "admission", "assertion": "confirmed",'
+             ' "status": "active"}]}}',
+             '{"action": "verify_criteria", "args": {}}',
+             '{"action": "submit", "args": {"label": 0}}']
+
+    def reply(body):
+        return steps[(len(body["messages"]) - 2) // 2]
+    cfg = config(run_id="ALL", strategy="agent", skills=sorted(TOOLS), criteria="c.json",
+                 budget={"model_requests": 6, "tool_steps": 5})
+    go(base, tasks, library, FakeEndpoint(reply), tmp_path / "r", cfg, criteria=loaded)
+    events = [json.loads(line) for line in (tmp_path / "r" / "events.jsonl").read_text().splitlines()]
+    tools = [e for e in events if e["kind"] == "tool"]
+    assert {e["tool"] for e in tools} == set(TOOLS)
+    assert not [e for e in tools if "error" in e["observation"]]
+    results = [json.loads(line) for line in (tmp_path / "r" / "results.jsonl").read_text().splitlines()]
+    assert {r["final_state"] for r in results} == {"0"}
+
+
+def test_a_model_failure_is_exported_as_fail_and_scored_as_an_error(tmp_path, library):
+    import urllib.error
+    base, tasks = prepare(tmp_path)
+    gateway = urllib.error.HTTPError("http://localhost/svc", 504, "gateway", {}, None)
+    out = tmp_path / "runs" / "F"
+    go(base, tasks, library, FakeEndpoint(lambda body: gateway), out, config(run_id="F"))
+    rows = (out / "predictions.csv").read_text().splitlines()[1:]
+    assert len(rows) == len(tasks) and all(",FAIL," in row for row in rows)
+    done = script("score.py", "--run", out, "--out", tmp_path / "runs" / "F.metrics.json", base=base)
+    assert done.returncode == 0, done.stderr
+    metrics = json.loads((tmp_path / "runs" / "F.metrics.json").read_text())
+    assert metrics["fail_reasons"] == {"SERVER_ERROR": len(tasks)}
+    assert metrics["accuracy"] is None and metrics["correct_over_n"] == 0.0
+    assert metrics["scope"]["full_split"] is True
+
+
+def test_a_paired_score_reports_what_differs_besides_the_change(runs):
+    base, _, out = runs
+    meta = json.loads((out / "B" / "run.json").read_text())
+    meta["cards"] = "revised"
+    (out / "B" / "run.json").write_text(json.dumps(meta))
+    done = script("score.py", "--run", out / "A", "--candidate", out / "B",
+                  "--out", out / "p.json", base=base)
+    assert done.returncode == 0, done.stderr
+    paired = json.loads((out / "p.json").read_text())
+    assert paired["differences"] == ["cards"] and paired["controlled"] is False
+    assert "bootstrap_all_tasks" in paired
+
+
+def test_a_subset_must_hold_every_note_of_its_patients(tmp_path):
+    from evopheno import data
+    base, tasks = prepare(tmp_path)          # p1 has d1 and d2, p2 has d3
+    only_d1 = [t for t in tasks if t["doc_key"] == "d1"]
+    with pytest.raises(DataError, match="only some of their notes"):
+        data.scoring_inputs(base, only_d1, "build")
+    whole_p2 = [t for t in tasks if t["doc_key"] == "d3"]
+    *_, scope = data.scoring_inputs(base, whole_p2, "build")
+    assert scope["full_split"] is False and scope["patients"] == 1

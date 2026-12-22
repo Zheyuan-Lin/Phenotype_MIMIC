@@ -47,9 +47,17 @@ def _list_arg(args, name, *, limit=None):
         fail(f"{name} must be a non-empty array")
     if limit and len(value) > limit:
         fail(f"{name} takes at most {limit} items")
-    if any(isinstance(v, str) and len(v) > MAX_TERM_CHARS for v in value):
-        fail(f"each {name} term is at most {MAX_TERM_CHARS} characters")
     return value
+
+
+def _terms(args, name):
+    """A non-empty list of 1-12 non-empty strings of at most 60 characters."""
+    terms = _list_arg(args, name, limit=MAX_CONCEPTS)
+    if not all(isinstance(t, str) and t.strip() for t in terms):
+        fail(f"each {name} term must be a non-empty string")
+    if any(len(t) > MAX_TERM_CHARS for t in terms):
+        fail(f"each {name} term is at most {MAX_TERM_CHARS} characters")
+    return terms
 
 
 def digest(names):
@@ -59,7 +67,7 @@ def digest(names):
 
 
 def search_note(task, args):
-    queries = _list_arg(args, "queries", limit=MAX_CONCEPTS)
+    queries = _terms(args, "queries")
     hits = _text.search(task.note, queries)
     ids = list(dict.fromkeys(h[0] for h in hits))
     return {"lines": _lines(task, ids[:MAX_LINES]), "matched_lines": len(ids),
@@ -75,7 +83,7 @@ def read_context(task, args):
 
 def discover_evidence(task, args):
     """S8: spelling variants of the model's terms, searched and grouped by section, with numbers."""
-    concepts = _list_arg(args, "concepts", limit=MAX_CONCEPTS)
+    concepts = _terms(args, "concepts")
     sections = _text.sections(task.note)
     units = {u["id"]: u for u in task.units}
     asked, hit_ids = [], []

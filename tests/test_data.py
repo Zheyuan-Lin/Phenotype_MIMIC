@@ -1,4 +1,4 @@
-"""D1-D3: partition, key and reference checks."""
+"""Dataset checks: partitions, task keys and the reference."""
 
 import csv
 
@@ -25,7 +25,7 @@ def test_clean_partition_passes(tmp_path):
             {"doc_key": "d3", "dup_group": "g", "status": "included"}], "duplicate cluster"),
     (DOCS, [{"doc_key": "d1", "dup_group": "", "status": "pending_review"}], "not included"),
 ])
-def test_d1_partition_conflicts_stop_before_running(tmp_path, docs, index, needle):
+def test_partition_conflicts_stop_before_running(tmp_path, docs, index, needle):
     base = write_root(tmp_path, docs, index=index)
     with pytest.raises(DataError, match=needle):
         data.roster(base, "build")
@@ -57,7 +57,7 @@ def _write_preds(path, tasks, *, drop=(), extra=(), mutate=None, fields=PREDICTI
     return path
 
 
-def test_d2_independent_roster_rejects_bad_keys(tmp_path):
+def test_independent_roster_rejects_bad_keys(tmp_path):
     base = write_root(tmp_path / "root", DOCS)
     tasks = _tasks(base)
     assert len(load_predictions(_write_preds(tmp_path / "ok.csv", tasks), tasks)) == 32
@@ -83,7 +83,7 @@ def test_d2_independent_roster_rejects_bad_keys(tmp_path):
         load_predictions(_write_preds(tmp_path / "d.csv", tasks, mutate=bad_hash), tasks)
 
 
-def test_d3_reference_missing_vs_deleted(tmp_path):
+def test_reference_missing_vs_deleted(tmp_path):
     key = ("d1", "hfref")
     base = write_root(tmp_path, DOCS, reference={key: None})
     keys = [(t["doc_key"], t["phenotype"]) for t in _tasks(base)]

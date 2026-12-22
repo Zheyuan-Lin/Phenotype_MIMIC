@@ -1,4 +1,4 @@
-"""I2: only the frozen binary format is accepted."""
+"""The output contract: only {"label": 0} or {"label": 1} is accepted."""
 
 import pytest
 
@@ -23,6 +23,18 @@ from evopheno.core import parse_label
     ('Sure:\n```json\n{"label": 1}\n```', None),
     ('', None),
     ('[1]', None),
+    ('{"label": 1}{"label": 0}', None),         # two objects
+    ('{"label": 1}\n{"label": 1}', None),
+    ('{}', None),                               # missing label
+    ('{"answer": 1}', None),
+    ('{"label": 1', None),                      # malformed
+    ('{"label": 2}', None),                     # not 0 or 1
+    ('{"label": -1}', None),
+    ('```\n{"label": 0}\n```\n```\n{"label": 1}\n```', None),
 ])
 def test_only_frozen_binary_format(text, want):
     assert parse_label(text) == want
+
+
+def test_a_missing_reply_is_not_a_label():
+    assert parse_label(None) is None

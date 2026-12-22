@@ -44,7 +44,7 @@ def main():
     data.guard_output(pathlib.Path(args.out).expanduser().resolve().parent)
     meta, tasks = load_run(args.run)
     split = meta["config"]["split"]
-    keys, reference, patient_of = data.scoring_inputs(base, tasks, split)
+    keys, reference, patient_of, scope = data.scoring_inputs(base, tasks, split)
     # log the read as soon as it happens, so a later failure cannot leave it unrecorded
     prior = scoring.log_scoring(base, {
         "split": split, "run": meta["config"]["run_id"], "candidate": args.candidate,
@@ -54,7 +54,7 @@ def main():
 
     if args.candidate is None:
         rows = scoring.join(keys, preds, reference, patient_of)
-        result = {"run": meta["config"]["run_id"], **scoring.score(rows),
+        result = {"run": meta["config"]["run_id"], "scope": scope, **scoring.score(rows),
                   "fail_reasons": scoring.fail_reasons(args.run),
                   "cost": scoring.cost(args.run)}
         if meta["config"]["skills"]:
@@ -67,11 +67,19 @@ def main():
         cpreds = scoring.load_predictions(pathlib.Path(args.candidate) / "predictions.csv",
                                           tasks, split=split)
         rows = scoring.join_pair(keys, preds, cpreds, reference, patient_of)
-        result = {"baseline_run": meta["config"]["run_id"],
+        # what differs besides the intended change; a card or model difference means the
+        # pair is not a controlled comparison and is reported as preliminary
+        differences = sorted(f for f in ("cards", "prompts", "tools", "criteria", "endpoints")
+                             if meta.get(f) != cmeta.get(f))
+        result = {"scope": scope, "differences": differences,
+                  "controlled": not {"cards", "endpoints"} & set(differences),
+                  "baseline_run": meta["config"]["run_id"],
                   "candidate_run": cmeta["config"]["run_id"],
                   "candidate_parent": cmeta["config"].get("parent_id"),
                   **scoring.paired(rows),
                   "bootstrap": scoring.bootstrap(rows, draws=args.draws, seed=args.seed),
+                  "bootstrap_all_tasks": scoring.bootstrap(rows, draws=args.draws,
+                                                           seed=args.seed, fail_as_error=True),
                   "cost": {"baseline": scoring.cost(args.run),
                            "candidate": scoring.cost(args.candidate)}}
     scoring.write(args.out, result, split=split, rows=rows if args.feedback else None)

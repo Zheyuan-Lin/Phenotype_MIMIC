@@ -1,4 +1,4 @@
-"""R1-R3, D4, D5: dispatch, resume, export and isolation."""
+"""Runner: dispatch, resume, export and isolation of each task."""
 
 import asyncio
 import json
@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from conftest import FakeEndpoint, client, config, note_for, user_payload, write_root
+from conftest import FakeEndpoint, client, config, user_payload, write_root
 from evopheno import DataError, data, runner, scoring, strategies
 from evopheno.core import ConfigBlocked
 
@@ -39,7 +39,7 @@ def results(out):
             for r in runner.read_jsonl(out / "results.jsonl")}
 
 
-def test_r1_serial_and_concurrent_agree_and_respect_limit(tmp_path, library):
+def test_serial_and_concurrent_agree_and_respect_limit(tmp_path, library):
     base, tasks = prepare(tmp_path)
     serial, _ = go(base, tasks, library, FakeEndpoint(by_note), tmp_path / "s",
                    concurrency=1, workers=1)
@@ -54,7 +54,7 @@ def test_r1_serial_and_concurrent_agree_and_respect_limit(tmp_path, library):
         assert len(marks) == 1
 
 
-def test_r3_export_is_exact_and_scorable(tmp_path, library):
+def test_export_is_exact_and_scorable(tmp_path, library):
     base, tasks = prepare(tmp_path, reference={("d2", "hfref"): 1})
     go(base, tasks, library, FakeEndpoint(by_note), tmp_path / "r")
     preds = scoring.load_predictions(tmp_path / "r" / "predictions.csv", tasks, split="build")
@@ -67,7 +67,7 @@ def test_r3_export_is_exact_and_scorable(tmp_path, library):
     assert data.read_tasks(tmp_path / "r" / "tasks.csv") == tasks
 
 
-def test_r2_interrupt_before_send_resumes(tmp_path, library):
+def test_interrupt_before_send_resumes(tmp_path, library):
     base, tasks = prepare(tmp_path)
     out = tmp_path / "r"
     go(base, tasks[:10], library, FakeEndpoint(), out)      # run part of the list
@@ -76,7 +76,7 @@ def test_r2_interrupt_before_send_resumes(tmp_path, library):
         go(base, tasks, library, FakeEndpoint(), out)
 
 
-def test_r2_resume_paths(tmp_path, library):
+def test_resume_paths(tmp_path, library):
     base, tasks = prepare(tmp_path)
     out = tmp_path / "r"
     calls = {"n": 0}
@@ -110,7 +110,7 @@ def test_r2_resume_paths(tmp_path, library):
     assert again.bodies == []
 
 
-def test_r2_changed_config_duplicate_and_half_line_are_refused(tmp_path, library):
+def test_changed_config_duplicate_and_half_line_are_refused(tmp_path, library):
     base, tasks = prepare(tmp_path)
     out = tmp_path / "r"
     go(base, tasks, library, FakeEndpoint(), out)
@@ -146,7 +146,7 @@ def test_config_blocked_stops_the_run(tmp_path, library):
     assert results(tmp_path / "r") == {}
 
 
-def test_d4_hidden_labels_and_order_do_not_change_inputs(tmp_path, library):
+def test_hidden_labels_and_order_do_not_change_inputs(tmp_path, library):
     base, tasks = prepare(tmp_path, reference={("d1", "sle"): 1})
     fake_a = FakeEndpoint(by_note)
     go(base, tasks, library, fake_a, tmp_path / "a", concurrency=1, workers=1)
@@ -162,7 +162,7 @@ def test_d4_hidden_labels_and_order_do_not_change_inputs(tmp_path, library):
     assert results(tmp_path / "a") == results(tmp_path / "b")
 
 
-def test_d5_no_reference_or_cross_task_content_reaches_the_model(tmp_path, library):
+def test_no_reference_or_cross_task_content_reaches_the_model(tmp_path, library):
     secret = "SECRET-7731"
     base, tasks = prepare(tmp_path)
     with open(base / "sealed" / "reference.csv", "a") as fh:
@@ -184,7 +184,7 @@ def test_d5_no_reference_or_cross_task_content_reaches_the_model(tmp_path, libra
     assert all("MARK-d2" not in json.dumps(b) for b in d1)
 
 
-def test_d6_test_split_requires_frozen_config():
+def test_test_split_requires_frozen_config():
     with pytest.raises(DataError, match="freezing"):
         config(split="test")
     assert config(split="test", frozen=True).split == "test"

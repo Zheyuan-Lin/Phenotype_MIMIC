@@ -12,7 +12,7 @@
 # Outputs contain note text and labels: owner-only. The cluster default umask is 0002.
 umask 077
 
-export E01_DATA_ROOT="$HOME/mimic-controlled/e01"
+export EVOPHENO_DATA_ROOT="$HOME/mimic-controlled/evopheno"   # absolute path to the controlled area
 
 # Base URL and host allowlist; an empty allowlist is refused.
 export EVO_LLM_BASE="http://CHANGE-ME:8000"

@@ -208,7 +208,7 @@ async def _one(config, row, load_note, library, clients, strategy, events, crite
                      criteria=(criteria or {}).get("phenotypes", {}).get(row["phenotype"]))
     budget = Budget(config.budget)
     ctx = Context(task, clients, budget, events, skills=config.skills,
-                  decoding=config.decoding, prompt_block=config.prompt_block)
+                  decoding=config.decoding)
     try:
         outcome = await strategy(task, ctx)
         final, reason, detail = outcome.final_state, outcome.reason, outcome.detail

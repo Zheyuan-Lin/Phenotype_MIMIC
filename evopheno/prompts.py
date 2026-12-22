@@ -33,11 +33,8 @@ Do not include markdown, explanation or any other field."""
 ROLES = {"zeroshot": ZEROSHOT, "agent": AGENT, "adjudicate": ADJUDICATE}
 
 
-def system(role, prompt_block=""):
-    parts = [SHARED, ROLES[role]]
-    if prompt_block:
-        parts.append(prompt_block)
-    return "\n\n".join(parts)
+def system(role):
+    return SHARED + "\n\n" + ROLES[role]
 
 
 def payload(task, **extra):
@@ -51,8 +48,8 @@ def payload(task, **extra):
     return json.dumps(body, ensure_ascii=False, separators=(",", ":"))
 
 
-def single(role, task, prompt_block="", **extra):
-    return [{"role": "system", "content": system(role, prompt_block)},
+def single(role, task, **extra):
+    return [{"role": "system", "content": system(role)},
             {"role": "user", "content": payload(task, **extra)}]
 
 

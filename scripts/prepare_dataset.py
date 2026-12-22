@@ -1,7 +1,8 @@
-"""E01 dataset: ingest MIMIC-IV notes -> clean -> deduplicate -> split -> verify -> publish.
+"""Prepare the controlled dataset: ingest MIMIC-IV notes -> clean -> deduplicate -> split
+-> verify -> publish.
 
-    python3 scripts/e01_dataset.py build  <discharge.csv> <MIPA-datacard dir>
-    python3 scripts/e01_dataset.py verify
+    python3 scripts/prepare_dataset.py build  <discharge.csv> <MIPA-datacard dir>
+    python3 scripts/prepare_dataset.py verify
 
 Every check raises DataError (never assert, which python -O strips).
 
@@ -26,10 +27,18 @@ from datetime import datetime, timezone
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from evopheno.core import PHENOTYPES, DataError, fail             # noqa: E402
+from evopheno.data import root as _root                         # noqa: E402
+
+
+def root():
+    return _root(must_exist=False)
+
 
 csv.field_size_limit(sys.maxsize)   # note text exceeds csv's default field limit
 
-SEED = "E01-20261217"        # a new seed is a new split and voids every result
+# The split seed. Its value is fixed by the published split: changing it reassigns
+# patients and voids every result, so the historical string stays.
+SEED = "E01-20261217"
 BUILD_SHARE = 0.70           # hash threshold for build within the development pool
 TEXT_COLUMNS = ("text", "note_text", "TEXT")
 OFFICIAL_SETS = frozenset({"test", "validation"})
@@ -37,23 +46,7 @@ LABEL_VALUES = frozenset({"0", "1", ""})
 SHINGLE, JACCARD = 5, 0.90   # near-duplicate screen; flagged pairs go to manual review
 SUBTREES = ("raw", "controlled", "derived", "sealed")
 
-# Paths of earlier projects' artifacts; every number in this round must trace to this round.
-LEGACY_PATTERNS = ("mipa-workspace", "legacy-copy", "/MIPA/", "_archive",
-                   "wave1", "wave2", "pre_resplit", "gpt4o_predictions",
-                   "train/indexes")
-
-
 # ------------------------------------------------------------- controlled area and keys
-
-def root():
-    raw = os.environ.get("E01_DATA_ROOT")
-    if not raw:
-        fail("E01_DATA_ROOT is not set")
-    path = pathlib.Path(raw).expanduser()
-    if not path.is_absolute():
-        fail(f"E01_DATA_ROOT must be absolute, got {raw!r}")
-    return path
-
 
 def salt():
     """The controlled-area salt ($ROOT/SALT). Never regenerated once products exist:
@@ -176,11 +169,6 @@ def load_inputs(discharge, datacard):
 
     Duplicates are checked before building dicts, which would silently overwrite them.
     """
-    for p in (discharge, datacard):
-        hit = [s for s in LEGACY_PATTERNS if s in str(p)]
-        if hit:
-            fail(f"input path looks like an earlier project's artifact {hit}: {p}")
-
     label_rows = read_csv(f"{datacard}/data/annotations/labels.csv")
     dup = [k for k, n in collections.Counter(r["note_id"] for r in label_rows).items() if n > 1]
     if dup:

@@ -20,8 +20,6 @@ class RunConfig:
     # role -> endpoint alias; "main" is required
     models: dict
     parent_id: str = None
-    # who made the change: human or optimizer
-    source: str = "human"
     # the one intended change relative to parent_id
     change: str = ""
     decoding: dict = dataclasses.field(
@@ -31,8 +29,6 @@ class RunConfig:
     concurrency: int = 8
     # subset of skills.tools.TOOLS open to the agent
     skills: tuple = ()
-    # strategy text appended after the role template; what an optimizer edits
-    prompt_block: str = ""
     seed: int = None
     # Test runs only once every configuration is frozen
     frozen: bool = False

@@ -6,7 +6,7 @@ from ..task import Outcome
 
 
 async def zeroshot(task, ctx):
-    reply = await ctx.call("main", prompts.single("zeroshot", task, ctx.prompt_block),
+    reply = await ctx.call("main", prompts.single("zeroshot", task),
                            step="Z")
     if reply.error:
         return Outcome(reason=reply.error)

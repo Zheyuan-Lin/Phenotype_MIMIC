@@ -45,8 +45,7 @@ def _cards(args, config):
 def _criteria(args, config):
     if not config.criteria:
         return "S10 not opened"
-    blob = json.loads((pathlib.Path(os.environ.get("E01_DATA_ROOT", ".")) /
-                       config.criteria).read_text())
+    blob = json.loads((data.root() / config.criteria).read_text())
     loaded = criteria.load(blob, load_library(args.cards))
     return f"digest={loaded['digest'][:16]}"
 
@@ -100,7 +99,7 @@ def main():
         print(f"  [blocked] configuration is valid: {err}")
         return 1
     if args.cards is None:
-        args.cards = str(pathlib.Path(os.environ.get("E01_DATA_ROOT", ".")) / config.cards)
+        args.cards = str(data.root() / config.cards)
     for name, fn in CHECKS:
         try:
             print(f"  [ok] {name}: {fn(args, config)}")

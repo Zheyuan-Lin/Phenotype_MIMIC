@@ -16,7 +16,7 @@ SUBMIT_ERROR = 'submit args must be {"label": 0} or {"label": 1}'
 
 
 def _system(ctx):
-    text = prompts.system("agent", ctx.prompt_block)
+    text = prompts.system("agent")
     tools = [TOOLS[name].spec() for name in ctx.skills]
     return text + "\n\nAvailable tools: " + (json.dumps(tools) if tools else "none")
 

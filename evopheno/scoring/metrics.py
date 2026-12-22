@@ -1,8 +1,15 @@
 """Independent scorer: no agent code, no model requests.
 
 The denominator is fixed first: S comes from the task list, not from the rows received.
-K = |S|, N = keys with a 0/1 reference, A = those with a binary prediction. FAIL stays
-out of the confusion table and only lowers completeness; accuracy is given only when A = N.
+K = |S|, N = keys with a 0/1 reference, A = those with a binary prediction.
+
+Two views of every F1, so a model cannot look better by failing on hard cases:
+
+    answered   FAIL is left out of the confusion table (F1 over answered tasks only)
+    all tasks  FAIL counts as an error: a FAIL on a positive is a false negative,
+               a FAIL on a negative is a false positive
+
+Accuracy over all tasks is correct / N, which counts FAIL as wrong.
 
     load_predictions -> join -> score / paired / bootstrap
 """
@@ -85,15 +92,24 @@ def f1_of(tp, fp, fn):
     return (None, "no_positives") if den == 0 else (2 * tp / den, None)
 
 
-def confusion(rows, pred="pred"):
-    """-> {phenotype: [tp, fp, tn, fn]} over keys with a valid reference and a binary prediction."""
+def _cell(pred, gold, fail_as_error):
+    """Index into [tp, fp, tn, fn], or None when the task is left out."""
+    if gold is None:
+        return None
+    if pred == "FAIL":
+        return (3 if gold else 1) if fail_as_error else None
+    p = int(pred)
+    return 0 if p and gold else 1 if p else 3 if gold else 2
+
+
+def confusion(rows, pred="pred", *, fail_as_error=False):
+    """-> {phenotype: [tp, fp, tn, fn]} over keys with a valid reference."""
     out = {}
     for r in rows:
         cell = out.setdefault(r["phenotype"], [0, 0, 0, 0])
-        if r["gold"] is None or r[pred] == "FAIL":
-            continue
-        p, g = int(r[pred]), r["gold"]
-        cell[0 if p and g else 1 if p else 3 if g else 2] += 1
+        i = _cell(r[pred], r["gold"], fail_as_error)
+        if i is not None:
+            cell[i] += 1
     return out
 
 
@@ -109,8 +125,10 @@ def macro(conf, scope):
 
 def score(rows, scope=PHENOTYPES, pred="pred"):
     conf = confusion(rows, pred)
+    conf_all = confusion(rows, pred, fail_as_error=True)
     for p in scope:
         conf.setdefault(p, [0, 0, 0, 0])
+        conf_all.setdefault(p, [0, 0, 0, 0])
     k = len(rows)
     valid = [r for r in rows if r["gold"] is not None]
     n = len(valid)
@@ -130,9 +148,13 @@ def score(rows, scope=PHENOTYPES, pred="pred"):
         per[p] = {"tp": tp, "fp": fp, "tn": tn, "fn": fn,
                   "precision": ratio(tp, tp + fp), "recall": ratio(tp, tp + fn),
                   "f1": f1, "f1_undefined": why,
+                  "f1_all_tasks": f1_of(conf_all[p][0], conf_all[p][1], conf_all[p][3])[0],
+                  "fail": sum(r["phenotype"] == p and r[pred] == "FAIL" for r in rows),
                   "positive_notes": len(pos),
                   "positive_patients": len({r["patient"] for r in pos})}
     tp, fp, tn, fn = (sum(c[i] for c in conf.values()) for i in range(4))
+    atp, afp, _, afn = (sum(c[i] for c in conf_all.values()) for i in range(4))
+    macro_all = macro(conf_all, scope)
     complete = a == n
     return {"k": k, "n": n, "a": a, "fail": fails, "correct": correct,
             "complete": complete,
@@ -140,7 +162,11 @@ def score(rows, scope=PHENOTYPES, pred="pred"):
             "complete_note_rate": ratio(sum(all(v) for v in by_doc.values()), len(by_doc)),
             "accuracy": ratio(correct, n) if complete else None,
             "correct_over_n": ratio(correct, n), "correct_over_a": ratio(correct, a),
+            "error_rate_answered": ratio(a - correct, a),
             "micro_f1": f1_of(tp, fp, fn)[0],
+            "micro_f1_all_tasks": f1_of(atp, afp, afn)[0],
+            "macro_f1_all_tasks": macro_all["macro_f1"],
+            "macro_f1_all_tasks_estimable_only": macro_all["macro_f1_estimable_only"],
             "micro_precision": ratio(tp, tp + fp), "micro_recall": ratio(tp, tp + fn),
             **macro(conf, scope), "by_phenotype": per}
 
@@ -165,8 +191,12 @@ def paired(rows, scope=PHENOTYPES, base="baseline", cand="candidate"):
     corrections = transitions.get("wrong->right", 0)
     regressions = transitions.get("right->wrong", 0)
     net = corrections - regressions
-    if sb["complete"] and sc["complete"] and net != sc["correct"] - sb["correct"]:
-        fail("net corrections disagree with the change in correct count; pairing is wrong")
+    # every move into or out of "right", FAIL moves included, must add up to the change
+    # in correct count; net_corrections alone covers only wrong <-> right
+    gained = sum(v for m, v in transitions.items() if m.endswith("->right") and m != "right->right")
+    lost = sum(v for m, v in transitions.items() if m.startswith("right->") and m != "right->right")
+    if gained - lost != sc["correct"] - sb["correct"]:
+        fail("transitions disagree with the change in correct count; pairing is wrong")
 
     def delta(x, y):
         return None if x is None or y is None else 100 * (y - x)
@@ -174,7 +204,10 @@ def paired(rows, scope=PHENOTYPES, base="baseline", cand="candidate"):
     return {"baseline": sb, "candidate": sc,
             "corrections": corrections, "regressions": regressions,
             "net_corrections": net, "transitions": transitions,
+            "delta_correct": sc["correct"] - sb["correct"],
             "delta_macro_f1_pp": delta(sb["macro_f1"], sc["macro_f1"]),
+            "delta_macro_f1_all_tasks_pp": delta(sb["macro_f1_all_tasks"],
+                                                 sc["macro_f1_all_tasks"]),
             "delta_accuracy_pp": delta(sb["accuracy"], sc["accuracy"]),
             "delta_micro_f1_pp": delta(sb["micro_f1"], sc["micro_f1"])}
 
@@ -189,16 +222,15 @@ def join_pair(keys, base_preds, cand_preds, reference, patient_of):
 
 # ------------------------------------------------------------ patient-level bootstrap
 
-def _cells(rows, scope, pred):
+def _cells(rows, scope, pred, fail_as_error):
     """patient -> phenotype -> [tp, fp, tn, fn]."""
     index = {p: i for i, p in enumerate(scope)}
     out = {}
     for r in rows:
         cells = out.setdefault(r["patient"], [[0, 0, 0, 0] for _ in scope])
-        if r["gold"] is None or r[pred] == "FAIL":
-            continue
-        p, g = int(r[pred]), r["gold"]
-        cells[index[r["phenotype"]]][0 if p and g else 1 if p else 3 if g else 2] += 1
+        i = _cell(r[pred], r["gold"], fail_as_error)
+        if i is not None:
+            cells[index[r["phenotype"]]][i] += 1
     return out
 
 
@@ -222,13 +254,14 @@ def _macro_batch(totals):
 
 
 def bootstrap(rows, scope=PHENOTYPES, *, draws=10_000, seed=20261219,
-              base="baseline", cand="candidate", chunk=500):
+              base="baseline", cand="candidate", chunk=500, fail_as_error=False):
     """Paired patient-level bootstrap of the Macro-F1 difference, in percentage points.
 
     Both runs share each draw's weights. Undefined draws are counted, not redrawn or
     zero-filled; the interval is marked conditional when any occur.
     """
-    cb, cc = _cells(rows, scope, base), _cells(rows, scope, cand)
+    cb = _cells(rows, scope, base, fail_as_error)
+    cc = _cells(rows, scope, cand, fail_as_error)
     patients = sorted(cb)
     arr_b = np.array([cb[p] for p in patients], dtype=np.int64)   # [P, 16, 4]
     arr_c = np.array([cc[p] for p in patients], dtype=np.int64)
@@ -251,5 +284,6 @@ def bootstrap(rows, scope=PHENOTYPES, *, draws=10_000, seed=20261219,
     ci = ([float(np.percentile(ok, 2.5)), float(np.percentile(ok, 97.5))]
           if ok.size else [None, None])
     return {"draws": draws, "seed": seed, "method": "percentile (numpy linear)",
+            "fail_as_error": fail_as_error,
             "estimable": int(ok.size), "unestimable": unestimable,
             "conditional": unestimable > 0, "ci95_pp": ci}

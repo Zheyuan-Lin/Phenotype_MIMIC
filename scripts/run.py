@@ -55,7 +55,7 @@ async def measure(tasks, base, library, client, config, *, width=16):
         task = TaskInput(row["doc_key"], row["phenotype"], library.read(row["phenotype"]),
                          notes[row["doc_key"]])
         body = {"model": client.endpoint.model,
-                "messages": prompts.single(role, task, config.prompt_block)}
+                "messages": prompts.single(role, task)}
         async with sem:
             return await client._count(client.endpoint, body)
 

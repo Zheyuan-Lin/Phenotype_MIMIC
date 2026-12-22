@@ -1,4 +1,4 @@
-"""I1, I3, I4: context, single send, route and identity."""
+"""Endpoint client: context limit, single send, route, identity and error mapping."""
 
 import asyncio
 import json
@@ -24,7 +24,7 @@ def run_task(strategy, fake, *, budget=None, skills=(), roles=("main",), **clien
     return outcome, log, ctx
 
 
-def test_i1_context_boundary():
+def test_context_boundary():
     # measure the real first-turn count, then set the limit exactly at it and one below
     sizes = []
 
@@ -43,12 +43,12 @@ def test_i1_context_boundary():
     assert fake.bodies == []                      # nothing is sent if it does not fit
 
 
-def test_i1_truncated_reply_is_not_a_negative():
+def test_truncated_reply_is_not_a_negative():
     outcome, _, _ = run_task(zeroshot, FakeEndpoint(finish="length"))
     assert outcome.final_state == "FAIL" and outcome.reason == "TRUNCATED"
 
 
-def test_i3_zeroshot_sends_once_and_reports_errors_as_given():
+def test_zeroshot_sends_once_and_reports_errors_as_given():
     fake = FakeEndpoint(lambda body: '{"label": 1}')
     outcome, log, _ = run_task(zeroshot, fake)
     assert outcome.label == 1 and len(fake.bodies) == 1
@@ -65,7 +65,7 @@ def test_i3_zeroshot_sends_once_and_reports_errors_as_given():
     assert "tools" not in fake.bodies[0]
 
 
-def test_i4_route_identity_and_usage():
+def test_route_identity_and_usage():
     with pytest.raises(ConfigBlocked, match="allowlist"):
         Endpoint(alias="oss120", model="m", base_url="http://evil.example/svc",
                  allowed_hosts=("localhost",), context_tokens=1000)

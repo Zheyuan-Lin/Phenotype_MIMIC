@@ -57,7 +57,8 @@ for cfg in "$@"; do
 import json, pathlib, sys
 run = pathlib.Path(sys.argv[1])
 m = json.loads(run.with_name(run.name + ".metrics.json").read_text())
-print({k: m.get(k) for k in ("k", "n", "fail", "accuracy", "macro_f1", "micro_f1")})
+print({k: m.get(k) for k in ("k", "n", "fail", "macro_f1", "macro_f1_all_tasks",
+                             "micro_f1", "micro_f1_all_tasks")}, m.get("fail_reasons"))
 print("cost:", {k: m["cost"].get(k) for k in ("requests_sent", "input_tokens",
                                               "output_tokens", "tool_calls_by_name")})
 for name in (".vs-parent.json", ".skills.json"):
@@ -65,9 +66,10 @@ for name in (".vs-parent.json", ".skills.json"):
     if p.exists():
         d = json.loads(p.read_text())
         if "net_corrections" in d:
-            print("vs parent:", {k: d[k] for k in ("corrections", "regressions",
-                                                   "net_corrections", "delta_macro_f1_pp")},
-                  "CI95:", d["bootstrap"].get("ci95_pp"))
+            print("vs parent:", {k: d[k] for k in ("controlled", "differences", "corrections",
+                                                   "regressions", "delta_correct",
+                                                   "delta_macro_f1_all_tasks_pp")},
+                  "CI95 all tasks:", d["bootstrap_all_tasks"].get("ci95_pp"))
         if "usage" in d:
             u = d["usage"]
             print("skills:", {k: u[k] for k in ("tasks_using_any_tool", "tasks_using_advanced",

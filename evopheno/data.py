@@ -1,6 +1,6 @@
 """Controlled-area access: roster, notes and the sealed reference -> task list.
 
-Layout (built by scripts/e01_dataset.py):
+Layout (built by scripts/prepare_dataset.py):
 
     controlled/split.csv      patient_key, doc_key, split
     derived/note_index.csv    ..., dup_group, status
@@ -79,12 +79,19 @@ def unsealed(base):
         sealed.chmod(0o000)
 
 
-def root():
-    raw = os.environ.get("E01_DATA_ROOT")
+# EVOPHENO_DATA_ROOT names the controlled area. E01_DATA_ROOT is read only as a fallback
+# so cluster env.sh files written before the rename keep working.
+ROOT_VARS = ("EVOPHENO_DATA_ROOT", "E01_DATA_ROOT")
+
+
+def root(*, must_exist=True):
+    raw = next((os.environ[v] for v in ROOT_VARS if os.environ.get(v)), None)
     if not raw:
-        fail("E01_DATA_ROOT is not set")
+        fail("EVOPHENO_DATA_ROOT is not set")
     path = pathlib.Path(raw).expanduser()
-    if not path.is_dir():
+    if not path.is_absolute():
+        fail(f"EVOPHENO_DATA_ROOT must be an absolute path, got {raw!r}")
+    if must_exist and not path.is_dir():
         fail(f"{path} does not exist")
     return path
 
@@ -227,7 +234,8 @@ def reference(base, keys):
 def scoring_inputs(base, tasks, split):
     """Rebuild the task list from the roster, check the split, and load patients and reference.
 
-    Returns (keys, reference, patient_of).
+    A subset (a pilot) must hold every note of each patient it includes, so patient-level
+    resampling stays valid. Returns (keys, reference, patient_of, scope).
     """
     docs = sorted({t["doc_key"] for t in tasks})
     if expand(note_hashes(base, docs)) != [dict(t) for t in tasks]:
@@ -235,5 +243,12 @@ def scoring_inputs(base, tasks, split):
     owner = check_partition(_rows(base / "controlled" / "split.csv"))
     if any(owner[d][1] != split for d in docs):
         fail(f"task list contains notes outside {split}")
+    patients = {owner[d][0] for d in docs}
+    split_docs = {d for d, (_, s) in owner.items() if s == split}
+    partial = sorted({owner[d][0] for d in split_docs - set(docs)} & patients)
+    if partial:
+        fail(f"{len(partial)} patients have only some of their notes in the task list")
+    scope = {"split": split, "notes": len(docs), "split_notes": len(split_docs),
+             "patients": len(patients), "full_split": set(docs) == split_docs}
     keys = [(t["doc_key"], t["phenotype"]) for t in tasks]
-    return keys, reference(base, keys), {d: owner[d][0] for d in docs}
+    return keys, reference(base, keys), {d: owner[d][0] for d in docs}, scope

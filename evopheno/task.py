@@ -77,13 +77,11 @@ class Budget:
 class Context:
     """`clients` maps role -> Client."""
 
-    def __init__(self, task, clients, budget, log, *, skills=(), decoding=None,
-                 prompt_block=""):
+    def __init__(self, task, clients, budget, log, *, skills=(), decoding=None):
         self.task = task
         self.clients = clients
         self.budget = budget
         self.skills = tuple(skills)
-        self.prompt_block = prompt_block
         self._log = log
         decoding = dict(decoding or {})
         self._max_tokens = decoding.pop("max_tokens", 256)

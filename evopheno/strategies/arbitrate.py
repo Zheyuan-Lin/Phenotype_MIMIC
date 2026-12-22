@@ -33,7 +33,7 @@ def arbitrate(opinions, seed):
         order = ["reviewer", "primary"] if _swap(seed, task) else ["primary", "reviewer"]
         readers = [{"reader": name, "label": int(trace[role])}
                    for name, role in zip("AB", order)]
-        reply = await ctx.call("main", prompts.single("adjudicate", task, ctx.prompt_block,
+        reply = await ctx.call("main", prompts.single("adjudicate", task,
                                                       readers=readers), step="adjudicate")
         final = None if reply.error else parse_label(reply.text)
         trace.update(path="adjudicate", order=order, adjudication=final, informed=True)

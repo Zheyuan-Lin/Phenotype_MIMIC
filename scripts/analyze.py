@@ -60,10 +60,10 @@ def load_runs(specs):
 
 def inputs(args, base, tasks, split):
     """Read the reference and log the read immediately."""
-    out = data.scoring_inputs(base, tasks, split)
+    keys, reference, patient_of, _ = data.scoring_inputs(base, tasks, split)
     scoring.log_scoring(base, {"split": split, "analysis": args.cmd,
                                "out": str(pathlib.Path(args.out).resolve())})
-    return out
+    return keys, reference, patient_of
 
 
 def _write_predictions(path, run_id, split, tasks, preds):
