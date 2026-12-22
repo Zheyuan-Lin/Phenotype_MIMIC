@@ -346,3 +346,13 @@ def test_log_scoring_appends_and_counts_by_split(tmp_path):
     assert scoring.log_scoring(tmp_path, {"split": "build"}) == 1
     assert scoring.log_scoring(tmp_path, {"split": "val"}) == 0
     assert oct((tmp_path / "controlled" / "scoring_log.jsonl").stat().st_mode)[-3:] == "600"
+
+
+def test_a_symlink_cannot_route_outputs_into_the_repo(tmp_path, library):
+    from evopheno.data import REPO
+    link = tmp_path / "looks-outside"
+    link.symlink_to(REPO)
+    base, tasks = prepare(tmp_path)
+    with pytest.raises(DataError, match="inside the repo"):
+        go(base, tasks, library, FakeEndpoint(), link / "runs" / "leak")
+    assert not (REPO / "runs" / "leak").exists()
