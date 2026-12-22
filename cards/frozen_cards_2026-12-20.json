@@ -1,0 +1,184 @@
+{
+ "cards": [
+  {
+   "definition_text": "Does the patient have an active clot during this admission?",
+   "exclusion": "A resolved clot, preventive treatment alone, or a suspected event that was ruled out.",
+   "inclusion": "The note confirms active deep vein thrombosis (DVT) or pulmonary embolism (PE) at admission or later in the stay.",
+   "no_mention": "NEG",
+   "phenotype": "vte_complication",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "126336f381f4c1b14a9fca0188b98ddba44c214fa755179d6d34a67bc3450ab1",
+   "source": "MIPA_Definition_Cards_EN.md · 01 Active venous thromboembolism",
+   "time_window": "From arrival through discharge. An active event at arrival counts."
+  },
+  {
+   "definition_text": "Did the patient have a separate earlier clot?",
+   "exclusion": "Anticoagulation, preventive treatment, or the current episode alone.",
+   "inclusion": "The note documents a previous deep vein thrombosis (DVT) or pulmonary embolism (PE). An earlier event can coexist with a current one.",
+   "no_mention": "NEG",
+   "phenotype": "vte_past",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "3ad12a0684e00b0b0d5d6ed523757a543a06a65700b890e1e974b5b3cec5d075",
+   "source": "MIPA_Definition_Cards_EN.md · 02 Prior venous thromboembolism",
+   "time_window": "Before this admission. A negative test now does not erase a prior event."
+  },
+  {
+   "definition_text": "Was C. difficile infection active during this admission?",
+   "exclusion": "A resolved infection, a test order alone, or explicit colonization alone.",
+   "inclusion": "The patient had active C. difficile infection (CDI) on arrival or developed it during this stay.",
+   "no_mention": "NEG",
+   "phenotype": "c_diff_complication",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "254d047b8aaf203cadce5c5c5842904c69702a1a66330a4a9a13afd81a9c1fc1",
+   "source": "MIPA_Definition_Cards_EN.md · 03 Active C. difficile infection",
+   "time_window": "From arrival through discharge. Infection present on arrival counts."
+  },
+  {
+   "definition_text": "Did the patient have an earlier episode of C. difficile infection?",
+   "exclusion": "The current infection alone cannot establish a separate prior episode.",
+   "inclusion": "The note documents a prior episode of C. difficile infection (CDI). A current recurrence can coexist with a documented earlier episode.",
+   "no_mention": "NEG",
+   "phenotype": "c_diff_past",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "2461129bd51212d7aa83cdf51a36fa44ce19ca8760333ce8a88b294c2153ab55",
+   "source": "MIPA_Definition_Cards_EN.md · 04 Prior C. difficile infection",
+   "time_window": "Before this admission. Look for evidence of a distinct earlier episode."
+  },
+  {
+   "definition_text": "Does the record document both type 1 diabetes and insulin treatment?",
+   "exclusion": "Insulin use alone, diabetes of unspecified type, or type 2 diabetes alone.",
+   "inclusion": "The summary identifies type 1 diabetes and documents insulin therapy for the patient.",
+   "no_mention": "NEG",
+   "phenotype": "diabetes_type_1",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "13ca3c2e3c94af7a70d4f2855310ed12aa4579407020325a314f3b5d98c906be",
+   "source": "MIPA_Definition_Cards_EN.md · 05 Type 1 diabetes",
+   "time_window": "Use the history and treatment documented in this summary."
+  },
+  {
+   "definition_text": "Does the record document treated type 2 diabetes?",
+   "exclusion": "Insulin use without an identified type 2 diabetes diagnosis, or medication prescribed solely for another condition.",
+   "inclusion": "The note identifies type 2 diabetes and documents treatment with an oral glucose-lowering drug, insulin, or both.",
+   "no_mention": "NEG",
+   "phenotype": "diabetes_type_2",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "f11812b08b3d6c90d184c2eec5bcebec13fb42eef985e5e471dbe08f79094810",
+   "source": "MIPA_Definition_Cards_EN.md · 06 Type 2 diabetes",
+   "time_window": "Use the history and treatment documented in this summary."
+  },
+  {
+   "definition_text": "Does the patient meet the study’s higher ejection fraction criterion?",
+   "exclusion": "An ejection fraction alone, or only values at or below 40%.",
+   "inclusion": "The note documents heart failure and a left ventricular ejection fraction (LVEF) greater than 40%.",
+   "no_mention": "NEG",
+   "phenotype": "hfpef",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "41be2b8fa113d585aa5c066e805715ff22c3525fa5acf09e642ce4e3eb9f6016",
+   "source": "MIPA_Definition_Cards_EN.md · 07 Heart failure with LVEF above 40%",
+   "time_window": "Use heart failure history and measurements in this note."
+  },
+  {
+   "definition_text": "Does the patient meet the study’s lower ejection fraction criterion?",
+   "exclusion": "A low ejection fraction alone, without documented heart failure.",
+   "inclusion": "The note documents heart failure and a left ventricular ejection fraction (LVEF) of 40% or less. Exactly 40% qualifies.",
+   "no_mention": "NEG",
+   "phenotype": "hfref",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "decbdb2a070b11e7c779122e9446e5d3f3a9c29eaf66f60662256e96b59626a6",
+   "source": "MIPA_Definition_Cards_EN.md · 08 Heart failure with LVEF at or below 40%",
+   "time_window": "Use heart failure history and measurements in this note."
+  },
+  {
+   "definition_text": "Does the note document treated essential hypertension?",
+   "exclusion": "An isolated high reading, pulmonary hypertension, or a medication used only for another reason.",
+   "inclusion": "The patient has a history of essential systemic hypertension and receives treatment for it.",
+   "no_mention": "NEG",
+   "phenotype": "hypertension",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "037461bcc1cbec88395bf74972aa07f4776d6e98fd467cb057d860561307ca13",
+   "source": "MIPA_Definition_Cards_EN.md · 09 Treated systemic hypertension",
+   "time_window": "Use the history and treatment documented in this summary."
+  },
+  {
+   "definition_text": "Does the patient meet either study criterion for obesity?",
+   "exclusion": "A BMI of exactly 30 alone or a description of the patient as overweight alone.",
+   "inclusion": "The note records a body mass index (BMI) above 30 or documents that bariatric surgery is being considered or is underway.",
+   "no_mention": "NEG",
+   "phenotype": "obesity",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "e64185bfe58b2b86ba095861dd55607a807ac9198799cde1983c5b6dbbbdf8f4",
+   "source": "MIPA_Definition_Cards_EN.md · 10 Obesity",
+   "time_window": "Use the BMI or surgical assessment recorded in this admission summary."
+  },
+  {
+   "definition_text": "Does the patient have a history of depression or a qualifying prescription?",
+   "exclusion": "An antidepressant prescribed solely for another condition cannot establish depression on its own.",
+   "inclusion": "The note documents depression or an antidepressant prescription with no other documented indication.",
+   "no_mention": "NEG",
+   "phenotype": "depression",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "466b4ff51986fe972830ab9b71cc64cfdaaa1aac4f92a503768ac8730f3ef507",
+   "source": "MIPA_Definition_Cards_EN.md · 11 Depression",
+   "time_window": "Use the history and prescriptions recorded in this summary."
+  },
+  {
+   "definition_text": "Does the note establish dementia in this patient?",
+   "exclusion": "An isolated episode of confusion, delirium, or dementia in a relative alone.",
+   "inclusion": "The note documents dementia of any cause, including dementia related to Alzheimer’s disease or alcohol use.",
+   "no_mention": "NEG",
+   "phenotype": "dementia",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "ec649c0f1296cf1c569f89500d65b87815f1edca1b9e818a2dd9eb87d075b9ec",
+   "source": "MIPA_Definition_Cards_EN.md · 12 Dementia",
+   "time_window": "An established history or a diagnosis documented by discharge."
+  },
+  {
+   "definition_text": "Does the note describe the patient’s rheumatoid arthritis?",
+   "exclusion": "Unspecified arthritis, joint pain alone, or an ambiguous use of the abbreviation RA.",
+   "inclusion": "The note gives a history of rheumatoid arthritis and describes the disease in this patient.",
+   "no_mention": "NEG",
+   "phenotype": "rheumatoid_arthritis",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "91a75f13a335b370db9882b242c0cae5156b2165f1fef7187cbf24b56c34ffd0",
+   "source": "MIPA_Definition_Cards_EN.md · 13 Rheumatoid arthritis",
+   "time_window": "Use the patient’s history and disease details in this summary."
+  },
+  {
+   "definition_text": "Does the note establish systemic lupus in this patient?",
+   "exclusion": "A positive antinuclear antibody (ANA) test alone, family history alone, or a mention of lupus as a possibility to investigate.",
+   "inclusion": "The note documents systemic lupus erythematosus (SLE) or a history explicitly describing systemic lupus.",
+   "no_mention": "NEG",
+   "phenotype": "sle",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "b313837d9ef9e79fad1e11067ca00fd0d6932a9a7e12b3036636b20c362172d1",
+   "source": "MIPA_Definition_Cards_EN.md · 14 Systemic lupus erythematosus",
+   "time_window": "Use the patient’s documented history in this summary."
+  },
+  {
+   "definition_text": "Does the patient meet either study criterion for alcohol use or harm?",
+   "exclusion": "Social drinking without a quantity, or liver disease with no documented link to alcohol.",
+   "inclusion": "The patient reports more than seven drinks per week or has a complication attributed to alcohol, such as withdrawal, intoxication, or alcoholic hepatitis.",
+   "no_mention": "NEG",
+   "phenotype": "alcohol_abuse",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "2d549535bec539cf88b0cb743f5c680d5186767c9eb7cdb0b18b6ec3d3ecdda3",
+   "source": "MIPA_Definition_Cards_EN.md · 15 Alcohol use or alcohol-related harm",
+   "time_window": "Use the weekly pattern or episode recorded in the history or hospital course."
+  },
+  {
+   "definition_text": "Does the note establish metastatic or stage IV solid cancer?",
+   "exclusion": "A poor prognosis, localized disease, or a blood cancer alone.",
+   "inclusion": "The note documents distant spread from a solid primary tumor or identifies a solid tumor as stage IV.",
+   "no_mention": "NEG",
+   "phenotype": "metastatic_cancer",
+   "revision": "EN-draft-2026-12-20",
+   "sha256": "92c84ced9a4b9aa48f59e4840196d8b0220d8688db7198d5efccbd111bc8fed5",
+   "source": "MIPA_Definition_Cards_EN.md · 16 Metastatic solid cancer",
+   "time_window": "Use cancer status documented in this summary."
+  }
+ ],
+ "definitions_sha256": "4ff9f4e8e958cfd8dd77e66d281cb31da411b4e0f6e803f31971dd97a9f605f6",
+ "no_mention_policy": "NEG",
+ "schema": "cards-v1.1",
+ "source_sha256": "ccc3fd36ec571fd5646f19cafe739dc2e28de75732785150fdea1c21b91ebcdf"
+}

@@ -20,6 +20,7 @@ Development constraints, scientific invariants and commands for EvoPheno. README
 - Tasks never share state: each gets a fresh Context and budget, and sees only its note and card. B2 opinions are prediction files, never the reference.
 - Skills never return a label; an empty result means "not found", not "absent".
 - Do not change definition cards, budgets, prompts or partitions as part of a refactor.
+- `cards/` is the committed record of every card revision a run used; a new revision is a new file with its digest pinned in `tests/test_cards.py`, never an edit to an existing one.
 
 ## Code
 

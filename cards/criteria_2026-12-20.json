@@ -1,0 +1,309 @@
+{
+ "phenotypes": {
+  "alcohol_abuse": {
+   "criteria": [
+    {
+     "id": "alcohol_abuse.I",
+     "kind": "positive_rule",
+     "text": "The patient reports more than seven drinks per week or has a complication attributed to alcohol, such as withdrawal, intoxication, or alcoholic hepatitis."
+    },
+    {
+     "id": "alcohol_abuse.L",
+     "kind": "insufficient_alone",
+     "text": "Social drinking without a quantity, or liver disease with no documented link to alcohol."
+    },
+    {
+     "id": "alcohol_abuse.T",
+     "kind": "time_window",
+     "text": "Use the weekly pattern or episode recorded in the history or hospital course."
+    }
+   ]
+  },
+  "c_diff_complication": {
+   "criteria": [
+    {
+     "id": "c_diff_complication.I",
+     "kind": "positive_rule",
+     "text": "The patient had active C. difficile infection (CDI) on arrival or developed it during this stay."
+    },
+    {
+     "id": "c_diff_complication.L",
+     "kind": "insufficient_alone",
+     "text": "A resolved infection, a test order alone, or explicit colonization alone."
+    },
+    {
+     "id": "c_diff_complication.T",
+     "kind": "time_window",
+     "text": "From arrival through discharge. Infection present on arrival counts."
+    }
+   ]
+  },
+  "c_diff_past": {
+   "criteria": [
+    {
+     "id": "c_diff_past.I",
+     "kind": "positive_rule",
+     "text": "The note documents a prior episode of C. difficile infection (CDI). A current recurrence can coexist with a documented earlier episode."
+    },
+    {
+     "id": "c_diff_past.L",
+     "kind": "insufficient_alone",
+     "text": "The current infection alone cannot establish a separate prior episode."
+    },
+    {
+     "id": "c_diff_past.T",
+     "kind": "time_window",
+     "text": "Before this admission. Look for evidence of a distinct earlier episode."
+    }
+   ]
+  },
+  "dementia": {
+   "criteria": [
+    {
+     "id": "dementia.I",
+     "kind": "positive_rule",
+     "text": "The note documents dementia of any cause, including dementia related to Alzheimer’s disease or alcohol use."
+    },
+    {
+     "id": "dementia.L",
+     "kind": "insufficient_alone",
+     "text": "An isolated episode of confusion, delirium, or dementia in a relative alone."
+    },
+    {
+     "id": "dementia.T",
+     "kind": "time_window",
+     "text": "An established history or a diagnosis documented by discharge."
+    }
+   ]
+  },
+  "depression": {
+   "criteria": [
+    {
+     "id": "depression.I",
+     "kind": "positive_rule",
+     "text": "The note documents depression or an antidepressant prescription with no other documented indication."
+    },
+    {
+     "id": "depression.L",
+     "kind": "insufficient_alone",
+     "text": "An antidepressant prescribed solely for another condition cannot establish depression on its own."
+    },
+    {
+     "id": "depression.T",
+     "kind": "time_window",
+     "text": "Use the history and prescriptions recorded in this summary."
+    }
+   ]
+  },
+  "diabetes_type_1": {
+   "criteria": [
+    {
+     "id": "diabetes_type_1.I",
+     "kind": "positive_rule",
+     "text": "The summary identifies type 1 diabetes and documents insulin therapy for the patient."
+    },
+    {
+     "id": "diabetes_type_1.L",
+     "kind": "insufficient_alone",
+     "text": "Insulin use alone, diabetes of unspecified type, or type 2 diabetes alone."
+    },
+    {
+     "id": "diabetes_type_1.T",
+     "kind": "time_window",
+     "text": "Use the history and treatment documented in this summary."
+    }
+   ]
+  },
+  "diabetes_type_2": {
+   "criteria": [
+    {
+     "id": "diabetes_type_2.I",
+     "kind": "positive_rule",
+     "text": "The note identifies type 2 diabetes and documents treatment with an oral glucose-lowering drug, insulin, or both."
+    },
+    {
+     "id": "diabetes_type_2.L",
+     "kind": "insufficient_alone",
+     "text": "Insulin use without an identified type 2 diabetes diagnosis, or medication prescribed solely for another condition."
+    },
+    {
+     "id": "diabetes_type_2.T",
+     "kind": "time_window",
+     "text": "Use the history and treatment documented in this summary."
+    }
+   ]
+  },
+  "hfpef": {
+   "criteria": [
+    {
+     "id": "hfpef.I",
+     "kind": "positive_rule",
+     "text": "The note documents heart failure and a left ventricular ejection fraction (LVEF) greater than 40%."
+    },
+    {
+     "id": "hfpef.L",
+     "kind": "insufficient_alone",
+     "text": "An ejection fraction alone, or only values at or below 40%."
+    },
+    {
+     "id": "hfpef.T",
+     "kind": "time_window",
+     "text": "Use heart failure history and measurements in this note."
+    }
+   ]
+  },
+  "hfref": {
+   "criteria": [
+    {
+     "id": "hfref.I",
+     "kind": "positive_rule",
+     "text": "The note documents heart failure and a left ventricular ejection fraction (LVEF) of 40% or less. Exactly 40% qualifies."
+    },
+    {
+     "id": "hfref.L",
+     "kind": "insufficient_alone",
+     "text": "A low ejection fraction alone, without documented heart failure."
+    },
+    {
+     "id": "hfref.T",
+     "kind": "time_window",
+     "text": "Use heart failure history and measurements in this note."
+    }
+   ]
+  },
+  "hypertension": {
+   "criteria": [
+    {
+     "id": "hypertension.I",
+     "kind": "positive_rule",
+     "text": "The patient has a history of essential systemic hypertension and receives treatment for it."
+    },
+    {
+     "id": "hypertension.L",
+     "kind": "insufficient_alone",
+     "text": "An isolated high reading, pulmonary hypertension, or a medication used only for another reason."
+    },
+    {
+     "id": "hypertension.T",
+     "kind": "time_window",
+     "text": "Use the history and treatment documented in this summary."
+    }
+   ]
+  },
+  "metastatic_cancer": {
+   "criteria": [
+    {
+     "id": "metastatic_cancer.I",
+     "kind": "positive_rule",
+     "text": "The note documents distant spread from a solid primary tumor or identifies a solid tumor as stage IV."
+    },
+    {
+     "id": "metastatic_cancer.L",
+     "kind": "insufficient_alone",
+     "text": "A poor prognosis, localized disease, or a blood cancer alone."
+    },
+    {
+     "id": "metastatic_cancer.T",
+     "kind": "time_window",
+     "text": "Use cancer status documented in this summary."
+    }
+   ]
+  },
+  "obesity": {
+   "criteria": [
+    {
+     "id": "obesity.I",
+     "kind": "positive_rule",
+     "text": "The note records a body mass index (BMI) above 30 or documents that bariatric surgery is being considered or is underway."
+    },
+    {
+     "id": "obesity.L",
+     "kind": "insufficient_alone",
+     "text": "A BMI of exactly 30 alone or a description of the patient as overweight alone."
+    },
+    {
+     "id": "obesity.T",
+     "kind": "time_window",
+     "text": "Use the BMI or surgical assessment recorded in this admission summary."
+    }
+   ]
+  },
+  "rheumatoid_arthritis": {
+   "criteria": [
+    {
+     "id": "rheumatoid_arthritis.I",
+     "kind": "positive_rule",
+     "text": "The note gives a history of rheumatoid arthritis and describes the disease in this patient."
+    },
+    {
+     "id": "rheumatoid_arthritis.L",
+     "kind": "insufficient_alone",
+     "text": "Unspecified arthritis, joint pain alone, or an ambiguous use of the abbreviation RA."
+    },
+    {
+     "id": "rheumatoid_arthritis.T",
+     "kind": "time_window",
+     "text": "Use the patient’s history and disease details in this summary."
+    }
+   ]
+  },
+  "sle": {
+   "criteria": [
+    {
+     "id": "sle.I",
+     "kind": "positive_rule",
+     "text": "The note documents systemic lupus erythematosus (SLE) or a history explicitly describing systemic lupus."
+    },
+    {
+     "id": "sle.L",
+     "kind": "insufficient_alone",
+     "text": "A positive antinuclear antibody (ANA) test alone, family history alone, or a mention of lupus as a possibility to investigate."
+    },
+    {
+     "id": "sle.T",
+     "kind": "time_window",
+     "text": "Use the patient’s documented history in this summary."
+    }
+   ]
+  },
+  "vte_complication": {
+   "criteria": [
+    {
+     "id": "vte_complication.I",
+     "kind": "positive_rule",
+     "text": "The note confirms active deep vein thrombosis (DVT) or pulmonary embolism (PE) at admission or later in the stay."
+    },
+    {
+     "id": "vte_complication.L",
+     "kind": "insufficient_alone",
+     "text": "A resolved clot, preventive treatment alone, or a suspected event that was ruled out."
+    },
+    {
+     "id": "vte_complication.T",
+     "kind": "time_window",
+     "text": "From arrival through discharge. An active event at arrival counts."
+    }
+   ]
+  },
+  "vte_past": {
+   "criteria": [
+    {
+     "id": "vte_past.I",
+     "kind": "positive_rule",
+     "text": "The note documents a previous deep vein thrombosis (DVT) or pulmonary embolism (PE). An earlier event can coexist with a current one."
+    },
+    {
+     "id": "vte_past.L",
+     "kind": "insufficient_alone",
+     "text": "Anticoagulation, preventive treatment, or the current episode alone."
+    },
+    {
+     "id": "vte_past.T",
+     "kind": "time_window",
+     "text": "Before this admission. A negative test now does not erase a prior event."
+    }
+   ]
+  }
+ },
+ "schema": "criteria-v2"
+}

@@ -83,11 +83,25 @@ scripts/
 ├── analyze.py         # offline complementarity, voting and skill analysis
 └── slurm/             # cluster environment, endpoint check, preflight, batch script
 
+cards/     # definition cards: prose source, frozen card files, S10 criteria
 configs/   # experiment configurations
 tests/     # offline tests on synthetic notes
 ```
 
-Design documents are kept locally in `docs/` and are not committed.
+### Definition cards
+
+`cards/` holds the definitions the runs actually used. They contain no patient data.
+
+| File | Use |
+|---|---|
+| `MIPA_Definition_Cards_EN.md` | prose source of the current revision (EN-draft-2026-12-20) |
+| `frozen_cards_2026-12-20.json` | current cards (library digest `1fedbf5e302a2f14`); B0, B1 and every `-c2` config |
+| `criteria_2026-12-20.json` | S10 criteria derived from the current cards (digest `592d1f514ec47b13`) |
+| `frozen_cards_2026-12-19.json` | earlier revision (digest `2ae08e6fe563d91f`); the existing zero-shot runs |
+
+Runs read the copies in the controlled area (`controlled/frozen_cards_2026-12-20.json`, `controlled/criteria_2026-12-20.json`); `tests/test_cards.py` checks that the committed files carry the recorded digests and that the current cards rebuild from the prose source.
+
+Design documents are kept locally in `docs/` and are not committed; the definition cards are in `cards/`.
 
 ## Installation
 
@@ -120,7 +134,7 @@ source scripts/slurm/env.sh
 python scripts/prepare_dataset.py build <discharge.csv> <MIPA-datacard dir>
 python scripts/prepare_dataset.py verify
 
-python scripts/build_cards.py <MIPA_Definition_Cards_EN.md> $EVOPHENO_DATA_ROOT/controlled/frozen_cards_2026-12-20.json
+python scripts/build_cards.py cards/MIPA_Definition_Cards_EN.md $EVOPHENO_DATA_ROOT/controlled/frozen_cards_2026-12-20.json
 python scripts/build_criteria.py $EVOPHENO_DATA_ROOT/controlled/frozen_cards_2026-12-20.json \
     $EVOPHENO_DATA_ROOT/controlled/criteria_2026-12-20.json
 ```
